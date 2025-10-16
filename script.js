@@ -1,4 +1,5 @@
 document.getElementById('generateBtn').addEventListener('click', generateTOC);
+document.addEventListener('DOMContentLoaded', loadSettings);
 
 async function generateTOC() {
   const pdfFile = document.getElementById('pdfFile').files[0];
@@ -62,6 +63,8 @@ async function generateTOC() {
     statusEl.className = 'alert alert-danger';
     return;
   }
+
+  saveSettings();
 
   generateBtn.disabled = true;
   loadingSpinner.style.display = 'inline-block';
@@ -222,90 +225,82 @@ async function findHeaderPageNumbers(pdfFile, headers) {
 }
 
 async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
-  const { rgb } = PDFLib;
-  const lineHeight = 20;
-  const tokens = marked.lexer(markdown);
+	const { rgb } = PDFLib;
+	const lineHeight = 20;
+	const tokens = marked.lexer(markdown);
+  const pageHeight = page.getHeight();
+  const pageWidth = page.getWidth();
+  const margin = x; // Assuming x is the left margin
 
-  for (const token of tokens) {
-    if (y < 50) {
-      break; // Stop if no space; ideally, add a new page
-    }
+	for (const token of tokens) {
+		if (y < 50) {
+			break; // Stop if there's no space left on the page
+		}
 
-    if (token.type === 'heading') {
-      const style = token.depth === 1 ? styles.h1 : styles.h2;
-      const font = await getPdfFont(style.font, pdfDoc);
-      const size = style.size;
-      const color = rgb(style.color.r, style.color.g, style.color.b);
-      const text = token.text;
-
-      if (token.tokens) {
-        let currentX = x;
-        for (const t of token.tokens) {
-          const isBold = t.type === 'strong' || t.type === 'em';
-          const currentFont = isBold ? await getPdfFont(style.font + 'Bold', pdfDoc) : font;
-          const textToDraw = t.text || t;
-          const lines = textToDraw.split('\n');
-
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (i > 0) {
-              y -= size + 5;
-              currentX = x;
-            }
-            page.drawText(line, {
-              x: currentX,
-              y: y,
-              font: currentFont,
-              size: size,
-              color: color
-            });
-            currentX += currentFont.widthOfTextAtSize(line, size);
-          }
-        }
-      } else {
-        page.drawText(text, {
-          x: x,
-          y: y,
-          font: font,
-          size: size,
-          color: color
-        });
+		if (token.type === 'heading') {
+			const style = token.depth === 1 ? styles.h1 : styles.h2;
+			const font = await getPdfFont(style.font, pdfDoc);
+			const size = style.size;
+			const color = rgb(style.color.r, style.color.g, style.color.b);
+      // Headings are unlikely to wrap, but we'll still prevent errors from newlines
+      const lines = token.text.split('\n');
+      for (const line of lines) {
+         page.drawText(line, { x, y, font, size, color });
+         y -= size + 5; // Line height for heading
       }
-      y -= size + 10;
-    } else if (token.type === 'paragraph') {
-      let currentX = x;
-      const font = await getPdfFont(styles.paragraph.font, pdfDoc);
-      const size = styles.paragraph.size;
-      const color = rgb(styles.paragraph.color.r, styles.paragraph.color.g, styles.paragraph.color.b);
+			y -= 5; // Extra space after heading
+		} else if (token.type === 'paragraph') {
+      // ***** START OF FIX *****
+			const font = await getPdfFont(styles.paragraph.font, pdfDoc);
+			const size = styles.paragraph.size;
+			const color = rgb(styles.paragraph.color.r, styles.paragraph.color.g, styles.paragraph.color.b);
+      const paragraphLineHeight = size + 5;
+      const maxWidth = pageWidth - (margin * 2);
 
-      for (const t of token.tokens) {
-        const isBold = t.type === 'strong' || t.type === 'em';
-        const currentFont = isBold ? await getPdfFont(styles.paragraph.font + 'Bold', pdfDoc) : font;
-        const textToDraw = t.text || t;
+      let currentX = x;
+
+      // Process each text segment within the paragraph (e.g., bold, regular)
+			for (const t of token.tokens) {
+				const isBold = t.type === 'strong' || t.type === 'em';
+				const currentFont = isBold ? await getPdfFont(styles.paragraph.font + 'Bold', pdfDoc) : font;
+				const textToDraw = t.text || t;
+        
+        // 1. Split the text by explicit newlines FIRST
         const lines = textToDraw.split('\n');
 
         for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          if (i > 0) {
-            y -= size + 5;
-            currentX = x;
-          }
-          page.drawText(line, {
-            x: currentX,
-            y: y,
-            font: currentFont,
-            size: size,
-            color: color
-          });
-          currentX += currentFont.widthOfTextAtSize(line, size);
+            const line = lines[i];
+            const words = line.split(' ');
+
+            // 2. If it's a new line from a '\n', manually break the line
+            if (i > 0) {
+                y -= paragraphLineHeight;
+                currentX = x;
+            }
+
+            // 3. Apply word-wrapping logic to the words on this line
+            for (const word of words) {
+                if (!word) continue; // Skip empty strings
+                const wordWithSpace = word + ' ';
+                const wordWidth = currentFont.widthOfTextAtSize(wordWithSpace, size);
+
+                if (currentX > x && currentX + wordWidth > margin + maxWidth) {
+                    y -= paragraphLineHeight;
+                    currentX = x;
+                }
+
+                page.drawText(wordWithSpace, { x: currentX, y, font: currentFont, size, color });
+                currentX += wordWidth;
+            }
         }
-      }
-      y -= lineHeight;
-    } else if (token.type === 'space') {
-      y -= lineHeight;
-    }
-  }
-  return y;
+			}
+			y -= paragraphLineHeight; // Move down after the entire paragraph token
+      // ***** END OF FIX *****
+		} else if (token.type === 'space') {
+			y -= lineHeight;
+		}
+	}
+	return y;
 }
 
 async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage, pageNumbering, frontPageStyles, tocStyles) {
@@ -508,4 +503,105 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 
 	const newPdfBytes = await pdfDoc.save();
 	return newPdfBytes;
+}
+
+function saveSettings() {
+	const settings = {
+		// Text areas
+		markdownText: document.getElementById('markdownText').value,
+		frontMarkdownText: document.getElementById('frontMarkdownText').value,
+
+		// General options
+		forceNewPage: document.getElementById('forceNewPage').checked,
+		pageNumbering: document.querySelector('input[name="pageNumbering"]:checked').value,
+
+		// Front page styles
+		frontTitleFont: document.getElementById('frontTitleFont').value,
+		frontTitleColor: document.getElementById('frontTitleColor').value,
+		frontTitleSize: document.getElementById('frontTitleSize').value,
+		frontH1Font: document.getElementById('frontH1Font').value,
+		frontH1Color: document.getElementById('frontH1Color').value,
+		frontH1Size: document.getElementById('frontH1Size').value,
+		frontH2Font: document.getElementById('frontH2Font').value,
+		frontH2Color: document.getElementById('frontH2Color').value,
+		frontH2Size: document.getElementById('frontH2Size').value,
+		frontParagraphFont: document.getElementById('frontParagraphFont').value,
+		frontParagraphColor: document.getElementById('frontParagraphColor').value,
+		frontParagraphSize: document.getElementById('frontParagraphSize').value,
+
+		// TOC styles
+		tocTitleFont: document.getElementById('tocTitleFont').value,
+		tocTitleColor: document.getElementById('tocTitleColor').value,
+		tocTitleSize: document.getElementById('tocTitleSize').value,
+		tocItemFont: document.getElementById('tocItemFont').value,
+		tocItemColor: document.getElementById('tocItemColor').value,
+		tocItemSize: document.getElementById('tocItemSize').value,
+		tocPageNumFont: document.getElementById('tocPageNumFont').value,
+		tocPageNumColor: document.getElementById('tocPageNumColor').value,
+		tocPageNumSize: document.getElementById('tocPageNumSize').value,
+		tocLeader: document.getElementById('tocLeader').value
+	};
+
+	// Save the settings object to localStorage as a JSON string
+	localStorage.setItem('tocGeneratorSettings', JSON.stringify(settings));
+}
+
+function loadSettings() {
+	const savedSettings = localStorage.getItem('tocGeneratorSettings');
+	if (!savedSettings) {
+		return; // No saved settings found
+	}
+
+	const settings = JSON.parse(savedSettings);
+
+	// Restore values, using a fallback (||) in case a key is missing
+	document.getElementById('markdownText').value = settings.markdownText || '';
+	document.getElementById('frontMarkdownText').value = settings.frontMarkdownText || '';
+
+	document.getElementById('forceNewPage').checked = settings.forceNewPage || false;
+	
+	// Restore radio button
+	const pageNumberingEl = document.querySelector(`input[name="pageNumbering"][value="${settings.pageNumbering}"]`);
+	if (pageNumberingEl) {
+		pageNumberingEl.checked = true;
+	}
+
+	// Restore Front page styles
+	document.getElementById('frontTitleFont').value = settings.frontTitleFont || 'Helvetica';
+	document.getElementById('frontTitleColor').value = settings.frontTitleColor || '#000000';
+	document.getElementById('frontTitleSize').value = settings.frontTitleSize || '24';
+	document.getElementById('frontH1Font').value = settings.frontH1Font || 'Helvetica';
+	document.getElementById('frontH1Color').value = settings.frontH1Color || '#000000';
+	document.getElementById('frontH1Size').value = settings.frontH1Size || '20';
+	document.getElementById('frontH2Font').value = settings.frontH2Font || 'Helvetica';
+	document.getElementById('frontH2Color').value = settings.frontH2Color || '#000000';
+	document.getElementById('frontH2Size').value = settings.frontH2Size || '16';
+	document.getElementById('frontParagraphFont').value = settings.frontParagraphFont || 'Helvetica';
+	document.getElementById('frontParagraphColor').value = settings.frontParagraphColor || '#000000';
+	document.getElementById('frontParagraphSize').value = settings.frontParagraphSize || '12';
+
+	// Restore TOC styles
+	document.getElementById('tocTitleFont').value = settings.tocTitleFont || 'HelveticaBold';
+	document.getElementById('tocTitleColor').value = settings.tocTitleColor || '#000000';
+	document.getElementById('tocTitleSize').value = settings.tocTitleSize || '24';
+	document.getElementById('tocItemFont').value = settings.tocItemFont || 'Helvetica';
+	document.getElementById('tocItemColor').value = settings.tocItemColor || '#000000';
+	document.getElementById('tocItemSize').value = settings.tocItemSize || '12';
+	document.getElementById('tocPageNumFont').value = settings.tocPageNumFont || 'Helvetica';
+	document.getElementById('tocPageNumColor').value = settings.tocPageNumColor || '#000000';
+	document.getElementById('tocPageNumSize').value = settings.tocPageNumSize || '12';
+	document.getElementById('tocLeader').value = settings.tocLeader || '...';
+}
+
+const resetBtn = document.getElementById('resetBtn');
+if (resetBtn) {
+	resetBtn.addEventListener('click', () => {
+		// Ask for confirmation to prevent accidental resets
+		if (confirm('Are you sure you want to reset all settings to their default values?')) {
+			// Remove the saved settings from localStorage
+			localStorage.removeItem('tocGeneratorSettings');
+			// Reload the page to apply the default state
+			location.reload();
+		}
+	});
 }
