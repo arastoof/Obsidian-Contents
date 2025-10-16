@@ -106,7 +106,7 @@ async function findHeaderPageNumbers(pdfFile, headers) {
 }
 
 async function createPdfWithTOC(pdfFile, headersWithPages) {
-    const { PDFDocument, rgb, StandardFonts } = PDFLib;
+    const { PDFDocument, rgb, StandardFonts, PDFName } = PDFLib;
 
     const existingPdfBytes = await pdfFile.arrayBuffer();
     const pdfDoc = await PDFDocument.load(existingPdfBytes);
@@ -164,6 +164,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
         const size = 12;
         const text = header.text;
         const pageNum = header.page ? header.page.toString() : 'N/A';
+        const textWidth = font.widthOfTextAtSize(text, size);
 
         tocPage.drawText(text, {
             x: margin + indent,
@@ -181,6 +182,24 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
             size: size,
             color: rgb(0.1, 0.1, 0.1),
         });
+
+        if (header.page) {
+            const targetPage = pdfDoc.getPage(header.page - 1);
+            const link = pdfDoc.context.obj({
+                Type: 'Annot',
+                Subtype: 'Link',
+                Rect: [margin + indent, y, margin + indent + textWidth, y + size],
+                Border: [0, 0, 0],
+                Dest: [targetPage.ref, 'Fit'],
+            });
+            
+            let annots = tocPage.node.lookup(PDFName.of('Annots'));
+            if (!annots) {
+                annots = pdfDoc.context.obj([]);
+                tocPage.node.set(PDFName.of('Annots'), annots);
+            }
+            annots.push(link);
+        }
         
         y -= 20;
     }
