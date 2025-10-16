@@ -180,11 +180,7 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
 
             const text = token.text;
 
-            const textWidth = boldFont.widthOfTextAtSize(text, size);
-
             
-
-            // Handle nested bold tokens
 
             if (token.tokens) {
 
@@ -198,23 +194,39 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
 
                     const textToDraw = t.text || t;
 
-                    
+                    const lines = textToDraw.split('\n');
 
-                    page.drawText(textToDraw, {
 
-                        x: currentX,
 
-                        y: y,
+                    for (let i = 0; i < lines.length; i++) {
 
-                        font: currentFont,
+                        const line = lines[i];
 
-                        size: size,
+                        if (i > 0) {
 
-                        color: rgb(0, 0, 0),
+                            y -= size + 5; 
 
-                    });
+                            currentX = x;
 
-                    currentX += currentFont.widthOfTextAtSize(textToDraw, size);
+                        }
+
+                        page.drawText(line, {
+
+                            x: currentX,
+
+                            y: y,
+
+                            font: currentFont,
+
+                            size: size,
+
+                            color: rgb(0, 0, 0),
+
+                        });
+
+                        currentX += currentFont.widthOfTextAtSize(line, size);
+
+                    }
 
                 }
 
@@ -250,23 +262,39 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
 
                 const textToDraw = t.text || t;
 
+                const lines = textToDraw.split('\n');
 
 
-                page.drawText(textToDraw, {
 
-                    x: currentX,
+                for (let i = 0; i < lines.length; i++) {
 
-                    y: y,
+                    const line = lines[i];
 
-                    font: currentFont,
+                    if (i > 0) {
 
-                    size: 12,
+                        y -= 12 + 5;
 
-                    color: rgb(0.1, 0.1, 0.1),
+                        currentX = x;
 
-                });
+                    }
 
-                currentX += currentFont.widthOfTextAtSize(textToDraw, 12);
+                    page.drawText(line, {
+
+                        x: currentX,
+
+                        y: y,
+
+                        font: currentFont,
+
+                        size: 12,
+
+                        color: rgb(0.1, 0.1, 0.1),
+
+                    });
+
+                    currentX += currentFont.widthOfTextAtSize(line, 12);
+
+                }
 
             }
 
@@ -288,177 +316,321 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
 
 async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
+
+
     const { PDFDocument, rgb, StandardFonts, PDFName } = PDFLib;
+
+
+
+
 
 
 
     const existingPdfBytes = await pdfFile.arrayBuffer();
 
+
+
     const pdfDoc = await PDFDocument.load(existingPdfBytes);
+
+
 
     const { width, height } = pdfDoc.getPage(0).getSize();
 
+
+
     const margin = 50;
 
+
+
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+
 
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
 
 
-    // --- Front Matter Handling ---
 
-    let frontMatterPages = 0;
 
-    let y = height - margin;
 
-    
-
-    if (frontMarkdownText) {
-
-        // Create a temporary page to measure front matter height
-
-        const tempPage = pdfDoc.insertPage(0);
-
-        const finalY = await drawMarkdown(tempPage, frontMarkdownText, {
-
-            x: margin,
-
-            y: y,
-
-            width: width - margin * 2,
-
-            font,
-
-            boldFont
-
-        });
-
-        
-
-        // Calculate how many pages the front matter will take
-
-        const frontMatterHeight = y - finalY;
-
-        frontMatterPages = Math.ceil(frontMatterHeight / (height - margin * 2));
-
-        
-
-        // Remove the temporary page
-
-        pdfDoc.removePage(0);
-
-    }
-
-    
-
-    // --- TOC Calculation ---
 
     let tocPages = 1;
 
-    y = height - margin * 1.5 - 40; // Start below title
+
+
+    let y = height - margin * 1.5 - 40;
+
+
 
     for (const header of headersWithPages) {
 
+
+
         if (y < margin) {
+
+
 
             tocPages++;
 
+
+
             y = height - margin * 1.5;
+
+
 
         }
 
+
+
         y -= 20;
+
+
 
     }
 
 
 
-    const totalNewPages = frontMatterPages + tocPages;
 
 
 
-    // Add page numbers to headers, considering front matter and TOC pages
+
+    let totalNewPages = tocPages;
+
+
+
+    let tocStartIndex = 0;
+
+
+
+
+
+
+
+    if (frontMarkdownText) {
+
+
+
+        pdfDoc.insertPage(0);
+
+
+
+        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+
+
+
+            x: margin,
+
+
+
+            y: height - margin,
+
+
+
+            width: width - margin * 2,
+
+
+
+            font,
+
+
+
+            boldFont
+
+
+
+        });
+
+
+
+
+
+
+
+        if (frontMatterY < height - margin * 1.5 - 40) {
+
+
+
+            tocStartIndex = 1;
+
+
+
+            totalNewPages++;
+
+
+
+        } else {
+
+
+
+            tocStartIndex = 0;
+
+
+
+        }
+
+
+
+    } else {
+
+
+
+        for (let i = 0; i < tocPages; i++) {
+
+
+
+            pdfDoc.insertPage(i);
+
+
+
+        }
+
+
+
+    }
+
+
+
+    
+
+
+
+    if(tocStartIndex == 1) {
+
+
+
+        for (let i = 1; i < totalNewPages; i++) {
+
+
+
+            pdfDoc.insertPage(i);
+
+
+
+        }
+
+
+
+    }
+
+
+
+
+
+
+
+
+
+
 
     const headersWithCorrectedPages = headersWithPages.map(h => ({
 
+
+
         ...h,
 
+
+
         page: h.page ? h.page + totalNewPages : null
+
+
 
     }));
 
 
 
-    // --- Page Creation ---
-
-    for (let i = 0; i < totalNewPages; i++) {
-
-        pdfDoc.insertPage(i);
-
-    }
-
-
-
-    // --- Draw Front Matter ---
-
-    let currentPageIndex = 0;
-
-    y = height - margin;
-
-    if (frontMarkdownText) {
-
-        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
-
-            x: margin,
-
-            y: y,
-
-            width: width - margin * 2,
-
-            font,
-
-            boldFont
-
-        });
-
-        // This is a simplified assumption, does not handle content flowing across pages
-
-        y = frontMatterY; 
-
-    }
 
 
 
 
+    let currentPageIndex = tocStartIndex;
 
-    // --- Draw TOC ---
 
-    currentPageIndex = frontMatterPages;
 
     let tocPage = pdfDoc.getPage(currentPageIndex);
+
+
 
     y = height - margin * 1.5;
 
 
 
-    // Title on the first page of TOC
+    if (tocStartIndex === 0 && frontMarkdownText) {
+
+
+
+        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+
+
+
+            x: margin,
+
+
+
+            y: height - margin,
+
+
+
+            width: width - margin * 2,
+
+
+
+            font,
+
+
+
+            boldFont
+
+
+
+        });
+
+
+
+        y = frontMatterY - 40;
+
+
+
+    }
+
+
+
+
+
+
 
     tocPage.drawText('Table of Contents', {
 
+
+
         x: margin,
+
+
 
         y: y,
 
+
+
         font: boldFont,
+
+
 
         size: 24,
 
+
+
         color: rgb(0, 0, 0),
+
+
 
     });
 
+
+
     y -= 40;
+
+
+
+
 
 
 
@@ -466,124 +638,244 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
+
+
+
+
     for (const header of headersWithCorrectedPages) {
+
+
 
         if (y < margin) {
 
+
+
             currentPageIndex++;
+
+
 
             tocPage = pdfDoc.getPage(currentPageIndex);
 
+
+
             y = height - margin * 1.5;
 
+
+
         }
+
+
+
+
 
 
 
         const indent = (header.depth - 1) * 20;
 
+
+
         const size = 12;
+
+
 
         const text = header.text;
 
+
+
         const pageNum = header.page ? header.page.toString() : 'N/A';
 
+
+
         const textWidth = font.widthOfTextAtSize(text, size);
+
+
 
         const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
 
 
 
+
+
+
+
         tocPage.drawText(text, {
+
+
 
             x: margin + indent,
 
+
+
             y: y,
+
+
 
             font: font,
 
+
+
             size: size,
+
+
 
             color: rgb(0.1, 0.1, 0.1),
 
+
+
         });
+
+
+
+
 
 
 
         tocPage.drawText(pageNum, {
 
+
+
             x: width - margin - pageNumWidth,
+
+
 
             y: y,
 
+
+
             font: font,
+
+
 
             size: size,
 
+
+
             color: rgb(0.1, 0.1, 0.1),
+
+
 
         });
 
 
 
-        // Add internal link if we have a valid page and Y position
+
+
+
 
         if (header.page && header.y !== undefined && header.y !== null) {
 
+
+
             const targetPageIndex = header.page - 1;
+
+
 
             if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
 
+
+
                 const targetPage = pdfDoc.getPage(targetPageIndex);
 
+
+
                 
+
+
 
                 const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
 
+
+
                 
+
+
 
                 const link = pdfDoc.context.obj({
 
+
+
                     Type: PDFName.of('Annot'),
+
+
 
                     Subtype: PDFName.of('Link'),
 
+
+
                     Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
+
+
 
                     Border: pdfDoc.context.obj([0, 0, 0]),
 
+
+
                     Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0]),
+
+
 
                 });
 
+
+
                 
+
+
 
                 let annots = tocPage.node.lookup(PDFName.of('Annots'));
 
+
+
                 if (!annots) {
+
+
 
                     annots = pdfDoc.context.obj([]);
 
+
+
                     tocPage.node.set(PDFName.of('Annots'), annots);
+
+
 
                 }
 
+
+
                 annots.push(link);
+
+
 
             }
 
+
+
         }
+
+
 
         
 
+
+
         y -= lineHeight;
+
+
 
     }
 
 
 
+
+
+
+
     const newPdfBytes = await pdfDoc.save();
 
+
+
     return newPdfBytes;
+
+
 
 }
