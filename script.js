@@ -5,10 +5,54 @@ async function generateTOC() {
   const markdownText = document.getElementById('markdownText').value;
   const frontMarkdownText = document.getElementById('frontMarkdownText').value;
   const forceNewPage = document.getElementById('forceNewPage').checked;
+  const pageNumbering = document.querySelector('input[name="pageNumbering"]:checked').value;
   const statusEl = document.getElementById('status');
   const downloadContainer = document.getElementById('download-container');
   const generateBtn = document.getElementById('generateBtn');
   const loadingSpinner = document.getElementById('loadingSpinner');
+
+  // Collect customization settings
+  const frontPageStyles = {
+    title: {
+      font: document.getElementById('frontTitleFont').value,
+      color: hexToRgb(document.getElementById('frontTitleColor').value),
+      size: parseInt(document.getElementById('frontTitleSize').value) || 24
+    },
+    h1: {
+      font: document.getElementById('frontH1Font').value,
+      color: hexToRgb(document.getElementById('frontH1Color').value),
+      size: parseInt(document.getElementById('frontH1Size').value) || 20
+    },
+    h2: {
+      font: document.getElementById('frontH2Font').value,
+      color: hexToRgb(document.getElementById('frontH2Color').value),
+      size: parseInt(document.getElementById('frontH2Size').value) || 16
+    },
+    paragraph: {
+      font: document.getElementById('frontParagraphFont').value,
+      color: hexToRgb(document.getElementById('frontParagraphColor').value),
+      size: parseInt(document.getElementById('frontParagraphSize').value) || 12
+    }
+  };
+
+  const tocStyles = {
+    title: {
+      font: document.getElementById('tocTitleFont').value,
+      color: hexToRgb(document.getElementById('tocTitleColor').value),
+      size: parseInt(document.getElementById('tocTitleSize').value) || 24
+    },
+    item: {
+      font: document.getElementById('tocItemFont').value,
+      color: hexToRgb(document.getElementById('tocItemColor').value),
+      size: parseInt(document.getElementById('tocItemSize').value) || 12
+    },
+    pageNum: {
+      font: document.getElementById('tocPageNumFont').value,
+      color: hexToRgb(document.getElementById('tocPageNumColor').value),
+      size: parseInt(document.getElementById('tocPageNumSize').value) || 12
+    },
+    leader: document.getElementById('tocLeader').value || '...'
+  };
 
   statusEl.textContent = '';
   downloadContainer.innerHTML = '';
@@ -37,7 +81,15 @@ async function generateTOC() {
 
     // 3. Generate the new PDF with a TOC
     statusEl.textContent = 'Generating new PDF with Table of Contents...';
-    const newPdfBytes = await createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage);
+    const newPdfBytes = await createPdfWithTOC(
+      pdfFile,
+      headersWithPages,
+      frontMarkdownText,
+      forceNewPage,
+      pageNumbering,
+      frontPageStyles,
+      tocStyles
+    );
 
     // 4. Create a download link
     const blob = new Blob([newPdfBytes], { type: 'application/pdf' });
@@ -51,7 +103,6 @@ async function generateTOC() {
 
     statusEl.textContent = 'Successfully generated PDF!';
     statusEl.className = 'alert alert-success';
-
   } catch (error) {
     console.error(error);
     statusEl.textContent = `An error occurred: ${error.message}`;
@@ -60,6 +111,28 @@ async function generateTOC() {
     generateBtn.disabled = false;
     loadingSpinner.style.display = 'none';
   }
+}
+
+// Utility function to convert hex color to RGB for PDFLib
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  return { r, g, b };
+}
+
+// Utility function to get PDFLib font from string
+function getPdfFont(fontName, pdfDoc) {
+  const { StandardFonts } = PDFLib;
+  const fontMap = {
+    'Helvetica': StandardFonts.Helvetica,
+    'HelveticaBold': StandardFonts.HelveticaBold,
+    'TimesRoman': StandardFonts.TimesRoman,
+    'TimesRomanBold': StandardFonts.TimesRomanBold,
+    'Courier': StandardFonts.Courier,
+    'CourierBold': StandardFonts.CourierBold
+  };
+  return pdfDoc.embedFont(fontMap[fontName] || StandardFonts.Helvetica);
 }
 
 function parseMarkdownHeaders(markdown) {
@@ -89,19 +162,14 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     let currentText = '';
     let currentY = 0;
     let minY = Infinity;
-    let currentX = Infinity; // Track X position to detect line starts
+    let currentX = Infinity;
     let lineHeight = 0;
 
     for (const item of textContent.items) {
-      // Check if we've moved to a new line (Y coordinate changed significantly)
       if (Math.abs(currentY - item.transform[5]) > 1) {
         if (currentText) {
-          // In Markdown, headers are ALWAYS the only thing on their line
-          // So we match only if the entire line (trimmed) equals the header text
           const lineText = currentText.trim();
-          
           for (const [headerText, headerInfo] of headerMap.entries()) {
-            // Exact match only - the line must contain only the header text
             if (lineText === headerText) {
               if (!headerInfo.occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
                 headerInfo.occurrences.push({ page: i, y: minY });
@@ -116,22 +184,22 @@ async function findHeaderPageNumbers(pdfFile, headers) {
       currentText += item.str;
       currentY = item.transform[5];
       minY = Math.min(minY, item.transform[5]);
-      currentX = Math.min(currentX, item.transform[4]); // Track leftmost X position
+      currentX = Math.min(currentX, item.transform[4]);
       lineHeight = item.height;
     }
-    
-    // Process final line
+
     if (currentText) {
       const isLineStart = currentX < 100;
       for (const [headerText, headerInfo] of headerMap.entries()) {
-        if (currentText.trim() === headerText || 
-            currentText.trim().startsWith(headerText + ' ') ||
-            currentText.trim().endsWith(' ' + headerText) ||
-            (isLineStart && currentText.includes(headerText) && currentText.trim().split(/\s+/).length < 10)) {
-          
+        if (
+          currentText.trim() === headerText ||
+          currentText.trim().startsWith(headerText + ' ') ||
+          currentText.trim().endsWith(' ' + headerText) ||
+          (isLineStart && currentText.includes(headerText) && currentText.trim().split(/\s+/).length < 10)
+        ) {
           const isExactMatch = currentText.trim() === headerText;
           const isLineStartMatch = isLineStart && currentText.includes(headerText);
-          
+
           if (isExactMatch || isLineStartMatch) {
             if (!headerInfo.occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
               headerInfo.occurrences.push({ page: i, y: minY });
@@ -153,33 +221,35 @@ async function findHeaderPageNumbers(pdfFile, headers) {
   });
 }
 
-async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts }) {
-  const { PDFDocument, rgb, StandardFonts } = PDFLib;
+async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
+  const { rgb } = PDFLib;
   const lineHeight = 20;
   const tokens = marked.lexer(markdown);
 
   for (const token of tokens) {
     if (y < 50) {
-      // Not enough space, should ideally create a new page
-      break;
+      break; // Stop if no space; ideally, add a new page
     }
 
     if (token.type === 'heading') {
-      const size = 24 - (token.depth - 1) * 4;
+      const style = token.depth === 1 ? styles.h1 : styles.h2;
+      const font = await getPdfFont(style.font, pdfDoc);
+      const size = style.size;
+      const color = rgb(style.color.r, style.color.g, style.color.b);
       const text = token.text;
-      
+
       if (token.tokens) {
         let currentX = x;
         for (const t of token.tokens) {
           const isBold = t.type === 'strong' || t.type === 'em';
-          const currentFont = isBold ? boldFont : font;
+          const currentFont = isBold ? await getPdfFont(style.font + 'Bold', pdfDoc) : font;
           const textToDraw = t.text || t;
           const lines = textToDraw.split('\n');
 
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             if (i > 0) {
-              y -= size + 5; 
+              y -= size + 5;
               currentX = x;
             }
             page.drawText(line, {
@@ -187,7 +257,7 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
               y: y,
               font: currentFont,
               size: size,
-              color: rgb(0, 0, 0),
+              color: color
             });
             currentX += currentFont.widthOfTextAtSize(line, size);
           }
@@ -196,34 +266,38 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
         page.drawText(text, {
           x: x,
           y: y,
-          font: boldFont,
+          font: font,
           size: size,
-          color: rgb(0, 0, 0),
+          color: color
         });
       }
       y -= size + 10;
     } else if (token.type === 'paragraph') {
       let currentX = x;
+      const font = await getPdfFont(styles.paragraph.font, pdfDoc);
+      const size = styles.paragraph.size;
+      const color = rgb(styles.paragraph.color.r, styles.paragraph.color.g, styles.paragraph.color.b);
+
       for (const t of token.tokens) {
         const isBold = t.type === 'strong' || t.type === 'em';
-        const currentFont = isBold ? boldFont : font;
+        const currentFont = isBold ? await getPdfFont(styles.paragraph.font + 'Bold', pdfDoc) : font;
         const textToDraw = t.text || t;
         const lines = textToDraw.split('\n');
 
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
           if (i > 0) {
-            y -= 12 + 5;
+            y -= size + 5;
             currentX = x;
           }
           page.drawText(line, {
             x: currentX,
             y: y,
             font: currentFont,
-            size: 12,
-            color: rgb(0.1, 0.1, 0.1),
+            size: size,
+            color: color
           });
-          currentX += currentFont.widthOfTextAtSize(line, 12);
+          currentX += currentFont.widthOfTextAtSize(line, size);
         }
       }
       y -= lineHeight;
@@ -234,30 +308,51 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
   return y;
 }
 
-async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage) {
-  const { PDFDocument, rgb, StandardFonts, PDFName } = PDFLib;
+async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage, pageNumbering, frontPageStyles, tocStyles) {
+  const { PDFDocument, rgb, PDFName } = PDFLib;
 
   const existingPdfBytes = await pdfFile.arrayBuffer();
   const pdfDoc = await PDFDocument.load(existingPdfBytes);
   const { width, height } = pdfDoc.getPage(0).getSize();
   const margin = 50;
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  // Embed all necessary fonts
+  const fonts = {};
+  const fontKeys = [
+    frontPageStyles.title.font,
+    frontPageStyles.title.font + 'Bold',
+    frontPageStyles.h1.font,
+    frontPageStyles.h1.font + 'Bold',
+    frontPageStyles.h2.font,
+    frontPageStyles.h2.font + 'Bold',
+    frontPageStyles.paragraph.font,
+    frontPageStyles.paragraph.font + 'Bold',
+    tocStyles.title.font,
+    tocStyles.title.font + 'Bold',
+    tocStyles.item.font,
+    tocStyles.item.font + 'Bold',
+    tocStyles.pageNum.font,
+    tocStyles.pageNum.font + 'Bold'
+  ];
+  for (const fontName of new Set(fontKeys)) {
+    fonts[fontName] = await getPdfFont(fontName, pdfDoc);
+  }
 
   let tocPages = 1;
-  let y = height - margin * 1.5 - 40;
+  let y = height - margin * 1.5 - tocStyles.title.size;
 
   for (const header of headersWithPages) {
     if (y < margin) {
       tocPages++;
       y = height - margin * 1.5;
     }
-    y -= 20;
+    y -= tocStyles.item.size + 10;
   }
 
   let totalNewPages = 0;
   let currentPageIndex = 0;
 
+  // Draw front page if provided
   if (frontMarkdownText) {
     pdfDoc.insertPage(0);
     totalNewPages++;
@@ -265,8 +360,8 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
       x: margin,
       y: height - margin,
       width: width - margin * 2,
-      font,
-      boldFont
+      styles: frontPageStyles,
+      pdfDoc
     });
   } else {
     pdfDoc.insertPage(0);
@@ -280,7 +375,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
     totalNewPages++;
     y = height - margin * 1.5;
   } else {
-    y -= 40;
+    y -= tocStyles.title.size + 20;
   }
 
   for (let i = totalNewPages; i < tocPages; i++) {
@@ -288,23 +383,31 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
     totalNewPages++;
   }
 
+  // Adjust page numbers based on numbering style
   const headersWithCorrectedPages = headersWithPages.map(h => ({
     ...h,
-    page: h.page ? h.page + totalNewPages : null
+    page: h.page
+      ? pageNumbering === 'input'
+        ? h.page // Use original PDF page numbers
+        : h.page + totalNewPages // Use final PDF page numbers
+      : null
   }));
 
   let tocPage = pdfDoc.getPage(currentPageIndex);
 
+  // Draw TOC title
+  const tocTitleFont = fonts[tocStyles.title.font];
   tocPage.drawText('Table of Contents', {
     x: margin,
     y: y,
-    font: boldFont,
-    size: 24,
-    color: rgb(0, 0, 0),
+    font: tocTitleFont,
+    size: tocStyles.title.size,
+    color: rgb(tocStyles.title.color.r, tocStyles.title.color.g, tocStyles.title.color.b)
   });
-  y -= 40;
+  y -= tocStyles.title.size + 20;
 
-  const lineHeight = 20;
+  const lineHeight = tocStyles.item.size + 10;
+  const leader = tocStyles.leader || '...';
 
   for (const header of headersWithCorrectedPages) {
     if (y < margin) {
@@ -314,43 +417,66 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
     }
 
     const indent = (header.depth - 1) * 20;
-    const size = 12;
+    const size = tocStyles.item.size;
     const text = header.text;
     const pageNum = header.page ? header.page.toString() : 'N/A';
-    const textWidth = font.widthOfTextAtSize(text, size);
-    const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
+    const itemFont = fonts[tocStyles.item.font];
+    const pageNumFont = fonts[tocStyles.pageNum.font];
+    const textWidth = itemFont.widthOfTextAtSize(text, size);
+    const pageNumWidth = pageNumFont.widthOfTextAtSize(pageNum, tocStyles.pageNum.size);
 
+    // Draw header text
     tocPage.drawText(text, {
       x: margin + indent,
       y: y,
-      font: font,
+      font: itemFont,
       size: size,
-      color: rgb(0.1, 0.1, 0.1),
+      color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
     });
 
+    // Calculate leader dots
+    const leaderStartX = margin + indent + textWidth + 5;
+    const leaderEndX = width - margin - pageNumWidth - 5;
+    const leaderWidth = leaderEndX - leaderStartX;
+    const leaderCharWidth = itemFont.widthOfTextAtSize(leader, size);
+    const numLeaders = Math.floor(leaderWidth / leaderCharWidth);
+    const leaderText = leader.repeat(Math.max(1, numLeaders));
+
+    // Draw leader dots
+    if (leaderWidth > 0) {
+      tocPage.drawText(leaderText, {
+        x: leaderStartX,
+        y: y,
+        font: itemFont,
+        size: size,
+        color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
+      });
+    }
+
+    // Draw page number
     tocPage.drawText(pageNum, {
       x: width - margin - pageNumWidth,
       y: y,
-      font: font,
-      size: size,
-      color: rgb(0.1, 0.1, 0.1),
+      font: pageNumFont,
+      size: tocStyles.pageNum.size,
+      color: rgb(tocStyles.pageNum.color.r, tocStyles.pageNum.color.g, tocStyles.pageNum.color.b)
     });
 
+    // Add link to header
     if (header.page && header.y !== undefined && header.y !== null) {
       const targetPageIndex = header.page - 1;
       if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
         const targetPage = pdfDoc.getPage(targetPageIndex);
-        
         const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
-        
+
         const link = pdfDoc.context.obj({
           Type: PDFName.of('Annot'),
           Subtype: PDFName.of('Link'),
           Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
           Border: pdfDoc.context.obj([0, 0, 0]),
-          Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0]),
+          Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0])
         });
-        
+
         let annots = tocPage.node.lookup(PDFName.of('Annots'));
         if (!annots) {
           annots = pdfDoc.context.obj([]);
@@ -359,7 +485,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
         annots.push(link);
       }
     }
-    
+
     y -= lineHeight;
   }
 
