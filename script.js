@@ -237,20 +237,49 @@ async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
 			break; // Stop if there's no space left on the page
 		}
 
+    // ***** FIX STARTS HERE: Corrected logic for headings *****
 		if (token.type === 'heading') {
-			const style = token.depth === 1 ? styles.h1 : styles.h2;
-			const font = await getPdfFont(style.font, pdfDoc);
+      // Determine the correct style object based on the heading level (##, ### etc.)
+			const style = token.depth === 1 ? styles.h1 : styles.h2; 
 			const size = style.size;
 			const color = rgb(style.color.r, style.color.g, style.color.b);
-      // Headings are unlikely to wrap, but we'll still prevent errors from newlines
-      const lines = token.text.split('\n');
-      for (const line of lines) {
-         page.drawText(line, { x, y, font, size, color });
-         y -= size + 5; // Line height for heading
+      const baseFont = await getPdfFont(style.font, pdfDoc);
+      
+      let currentX = x; // Start drawing at the left margin
+
+      // Check if the heading has nested tokens (like bold or italics)
+      if (token.tokens) {
+        for (const t of token.tokens) {
+          const isBold = t.type === 'strong' || t.type === 'em';
+          // Select the bold font if needed, otherwise use the base font
+          const currentFont = isBold ? await getPdfFont(style.font + 'Bold', pdfDoc) : baseFont;
+          const textToDraw = t.text || t;
+          const lines = textToDraw.split('\n');
+
+          for (let i = 0; i < lines.length; i++) {
+              const line = lines[i];
+              if (i > 0) { // If there's a newline, move down and reset X
+                  y -= size + 5;
+                  currentX = x;
+              }
+              if (line) { // Draw the segment
+                  page.drawText(line, {
+                      x: currentX, y, font: currentFont, size, color
+                  });
+                  // Move X for the next segment
+                  currentX += currentFont.widthOfTextAtSize(line, size);
+              }
+          }
+        }
+      } else {
+          // Fallback for simple headings with no nested formatting
+          page.drawText(token.text, { x, y, font: baseFont, size, color });
       }
-			y -= 5; // Extra space after heading
-		} else if (token.type === 'paragraph') {
-      // ***** START OF FIX *****
+			y -= size + 10; // Move y down after the heading is drawn
+		} 
+    // ***** FIX ENDS HERE *****
+    else if (token.type === 'paragraph') {
+      // This part for paragraphs remains the same as the last working version
 			const font = await getPdfFont(styles.paragraph.font, pdfDoc);
 			const size = styles.paragraph.size;
 			const color = rgb(styles.paragraph.color.r, styles.paragraph.color.g, styles.paragraph.color.b);
@@ -259,28 +288,23 @@ async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
 
       let currentX = x;
 
-      // Process each text segment within the paragraph (e.g., bold, regular)
 			for (const t of token.tokens) {
 				const isBold = t.type === 'strong' || t.type === 'em';
 				const currentFont = isBold ? await getPdfFont(styles.paragraph.font + 'Bold', pdfDoc) : font;
 				const textToDraw = t.text || t;
         
-        // 1. Split the text by explicit newlines FIRST
         const lines = textToDraw.split('\n');
-
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             const words = line.split(' ');
 
-            // 2. If it's a new line from a '\n', manually break the line
             if (i > 0) {
                 y -= paragraphLineHeight;
                 currentX = x;
             }
 
-            // 3. Apply word-wrapping logic to the words on this line
             for (const word of words) {
-                if (!word) continue; // Skip empty strings
+                if (!word) continue; 
                 const wordWithSpace = word + ' ';
                 const wordWidth = currentFont.widthOfTextAtSize(wordWithSpace, size);
 
@@ -294,8 +318,7 @@ async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
             }
         }
 			}
-			y -= paragraphLineHeight; // Move down after the entire paragraph token
-      // ***** END OF FIX *****
+			y -= paragraphLineHeight;
 		} else if (token.type === 'space') {
 			y -= lineHeight;
 		}
