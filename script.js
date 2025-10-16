@@ -95,16 +95,40 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
 
     const existingPdfBytes = await pdfFile.arrayBuffer();
     const pdfDoc = await PDFDocument.load(existingPdfBytes);
-    const tocPage = pdfDoc.insertPage(0);
-
+    const { width, height } = pdfDoc.getPage(0).getSize();
+    const margin = 50;
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    // Dry run to calculate TOC pages
+    let tocPages = 1;
+    let y = height - margin * 1.5 - 40; // Start below title
+    for (const header of headersWithPages) {
+        if (y < margin) {
+            tocPages++;
+            y = height - margin * 1.5;
+        }
+        y -= 20;
+    }
+
+    // Add page numbers to headers, considering TOC pages
+    const headersWithCorrectedPages = headersWithPages.map(h => ({
+        ...h,
+        page: h.page ? h.page + tocPages : null
+    }));
+
+    // Create TOC pages
+    for (let i = 0; i < tocPages; i++) {
+        pdfDoc.insertPage(i);
+    }
+
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-    const { width, height } = tocPage.getSize();
-    const margin = 50;
-    let y = height - margin * 1.5;
+    // Draw TOC content
+    let currentPageIndex = 0;
+    let tocPage = pdfDoc.getPage(currentPageIndex);
+    y = height - margin * 1.5;
 
-    // Title
+    // Title on the first page
     tocPage.drawText('Table of Contents', {
         x: margin,
         y: y,
@@ -114,12 +138,11 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
     });
     y -= 40;
 
-    // TOC Entries
-    for (const header of headersWithPages) {
+    for (const header of headersWithCorrectedPages) {
         if (y < margin) {
-            // This basic implementation doesn't handle TOC page overflow.
-            // For a more robust tool, we would add a new TOC page here.
-            break; 
+            currentPageIndex++;
+            tocPage = pdfDoc.getPage(currentPageIndex);
+            y = height - margin * 1.5;
         }
 
         const indent = (header.depth - 1) * 20;
@@ -127,7 +150,6 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
         const text = header.text;
         const pageNum = header.page ? header.page.toString() : 'N/A';
 
-        // Draw header text
         tocPage.drawText(text, {
             x: margin + indent,
             y: y,
@@ -136,8 +158,6 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
             color: rgb(0.1, 0.1, 0.1),
         });
 
-        // Draw page number
-        const textWidth = font.widthOfTextAtSize(text, size);
         const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
         tocPage.drawText(pageNum, {
             x: width - margin - pageNumWidth,
