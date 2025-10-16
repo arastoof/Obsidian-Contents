@@ -309,186 +309,193 @@ async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
 }
 
 async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage, pageNumbering, frontPageStyles, tocStyles) {
-  const { PDFDocument, rgb, PDFName } = PDFLib;
+	const { PDFDocument, rgb, PDFName } = PDFLib;
 
-  const existingPdfBytes = await pdfFile.arrayBuffer();
-  const pdfDoc = await PDFDocument.load(existingPdfBytes);
-  const { width, height } = pdfDoc.getPage(0).getSize();
-  const margin = 50;
+	const existingPdfBytes = await pdfFile.arrayBuffer();
+	const pdfDoc = await PDFDocument.load(existingPdfBytes);
+	const { width, height } = pdfDoc.getPage(0).getSize();
+	const margin = 50;
 
-  // Embed all necessary fonts
-  const fonts = {};
-  const fontKeys = [
-    frontPageStyles.title.font,
-    frontPageStyles.title.font + 'Bold',
-    frontPageStyles.h1.font,
-    frontPageStyles.h1.font + 'Bold',
-    frontPageStyles.h2.font,
-    frontPageStyles.h2.font + 'Bold',
-    frontPageStyles.paragraph.font,
-    frontPageStyles.paragraph.font + 'Bold',
-    tocStyles.title.font,
-    tocStyles.title.font + 'Bold',
-    tocStyles.item.font,
-    tocStyles.item.font + 'Bold',
-    tocStyles.pageNum.font,
-    tocStyles.pageNum.font + 'Bold'
-  ];
-  for (const fontName of new Set(fontKeys)) {
-    fonts[fontName] = await getPdfFont(fontName, pdfDoc);
-  }
+	// Embed all necessary fonts
+	const fonts = {};
+	const fontKeys = [
+		frontPageStyles.title.font,
+		frontPageStyles.title.font + 'Bold',
+		frontPageStyles.h1.font,
+		frontPageStyles.h1.font + 'Bold',
+		frontPageStyles.h2.font,
+		frontPageStyles.h2.font + 'Bold',
+		frontPageStyles.paragraph.font,
+		frontPageStyles.paragraph.font + 'Bold',
+		tocStyles.title.font,
+		tocStyles.title.font + 'Bold',
+		tocStyles.item.font,
+		tocStyles.item.font + 'Bold',
+		tocStyles.pageNum.font,
+		tocStyles.pageNum.font + 'Bold'
+	];
+	for (const fontName of new Set(fontKeys)) {
+		fonts[fontName] = await getPdfFont(fontName, pdfDoc);
+	}
 
-  let tocPages = 1;
-  let y = height - margin * 1.5 - tocStyles.title.size;
+	let tocPages = 1;
+	let y = height - margin * 1.5 - tocStyles.title.size;
 
-  for (const header of headersWithPages) {
-    if (y < margin) {
-      tocPages++;
-      y = height - margin * 1.5;
-    }
-    y -= tocStyles.item.size + 10;
-  }
+	for (const header of headersWithPages) {
+		if (y < margin) {
+			tocPages++;
+			y = height - margin * 1.5;
+		}
+		y -= tocStyles.item.size + 10;
+	}
 
-  let totalNewPages = 0;
-  let currentPageIndex = 0;
+	let totalNewPages = 0;
+	let currentPageIndex = 0;
 
-  // Draw front page if provided
-  if (frontMarkdownText) {
-    pdfDoc.insertPage(0);
-    totalNewPages++;
-    y = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
-      x: margin,
-      y: height - margin,
-      width: width - margin * 2,
-      styles: frontPageStyles,
-      pdfDoc
-    });
-  } else {
-    pdfDoc.insertPage(0);
-    totalNewPages++;
-    y = height - margin;
-  }
+	// Draw front page if provided
+	if (frontMarkdownText) {
+		pdfDoc.insertPage(0);
+		totalNewPages++;
+		y = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+			x: margin,
+			y: height - margin,
+			width: width - margin * 2,
+			styles: frontPageStyles,
+			pdfDoc
+		});
+	} else {
+		pdfDoc.insertPage(0);
+		totalNewPages++;
+		y = height - margin;
+	}
 
-  if (forceNewPage) {
-    pdfDoc.insertPage(totalNewPages);
-    currentPageIndex = totalNewPages;
-    totalNewPages++;
-    y = height - margin * 1.5;
-  } else {
-    y -= tocStyles.title.size + 20;
-  }
+	if (forceNewPage) {
+		pdfDoc.insertPage(totalNewPages);
+		currentPageIndex = totalNewPages;
+		totalNewPages++;
+		y = height - margin * 1.5;
+	} else {
+		y -= tocStyles.title.size + 20;
+	}
 
-  for (let i = totalNewPages; i < tocPages; i++) {
-    pdfDoc.insertPage(i);
-    totalNewPages++;
-  }
+	for (let i = totalNewPages; i < tocPages; i++) {
+		pdfDoc.insertPage(i);
+		totalNewPages++;
+	}
 
-  // Adjust page numbers based on numbering style
-  const headersWithCorrectedPages = headersWithPages.map(h => ({
-    ...h,
-    page: h.page
-      ? pageNumbering === 'input'
-        ? h.page // Use original PDF page numbers
-        : h.page + totalNewPages // Use final PDF page numbers
-      : null
-  }));
+	// Adjust page numbers based on numbering style
+	const headersWithCorrectedPages = headersWithPages.map(h => ({
+		...h,
+		page: h.page
+			? pageNumbering === 'input'
+				? h.page // Use original PDF page numbers
+				: h.page + totalNewPages // Use final PDF page numbers
+			: null
+	}));
 
-  let tocPage = pdfDoc.getPage(currentPageIndex);
+	let tocPage = pdfDoc.getPage(currentPageIndex);
 
-  // Draw TOC title
-  const tocTitleFont = fonts[tocStyles.title.font];
-  tocPage.drawText('Table of Contents', {
-    x: margin,
-    y: y,
-    font: tocTitleFont,
-    size: tocStyles.title.size,
-    color: rgb(tocStyles.title.color.r, tocStyles.title.color.g, tocStyles.title.color.b)
-  });
-  y -= tocStyles.title.size + 20;
+	// Draw TOC title
+	const tocTitleFont = fonts[tocStyles.title.font];
+	tocPage.drawText('Table of Contents', {
+		x: margin,
+		y: y,
+		font: tocTitleFont,
+		size: tocStyles.title.size,
+		color: rgb(tocStyles.title.color.r, tocStyles.title.color.g, tocStyles.title.color.b)
+	});
+	y -= tocStyles.title.size + 20;
 
-  const lineHeight = tocStyles.item.size + 10;
-  const leader = tocStyles.leader || '...';
+	const lineHeight = tocStyles.item.size + 10;
+	const leader = tocStyles.leader || '...';
 
-  for (const header of headersWithCorrectedPages) {
-    if (y < margin) {
-      currentPageIndex++;
-      tocPage = pdfDoc.getPage(currentPageIndex);
-      y = height - margin * 1.5;
-    }
+	for (const header of headersWithCorrectedPages) {
+		if (y < margin) {
+			currentPageIndex++;
+			tocPage = pdfDoc.getPage(currentPageIndex);
+			y = height - margin * 1.5;
+		}
 
-    const indent = (header.depth - 1) * 20;
-    const size = tocStyles.item.size;
-    const text = header.text;
-    const pageNum = header.page ? header.page.toString() : 'N/A';
-    const itemFont = fonts[tocStyles.item.font];
-    const pageNumFont = fonts[tocStyles.pageNum.font];
-    const textWidth = itemFont.widthOfTextAtSize(text, size);
-    const pageNumWidth = pageNumFont.widthOfTextAtSize(pageNum, tocStyles.pageNum.size);
+		const indent = (header.depth - 1) * 20;
+		const size = tocStyles.item.size;
+		const text = header.text;
+		const pageNum = header.page ? header.page.toString() : 'N/A';
+		const itemFont = fonts[tocStyles.item.font];
+		const pageNumFont = fonts[tocStyles.pageNum.font];
+		const textWidth = itemFont.widthOfTextAtSize(text, size);
+		const pageNumWidth = pageNumFont.widthOfTextAtSize(pageNum, tocStyles.pageNum.size);
 
-    // Draw header text
-    tocPage.drawText(text, {
-      x: margin + indent,
-      y: y,
-      font: itemFont,
-      size: size,
-      color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
-    });
+		// Draw header text
+		tocPage.drawText(text, {
+			x: margin + indent,
+			y: y,
+			font: itemFont,
+			size: size,
+			color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
+		});
 
-    // Calculate leader dots
-    const leaderStartX = margin + indent + textWidth + 5;
-    const leaderEndX = width - margin - pageNumWidth - 5;
-    const leaderWidth = leaderEndX - leaderStartX;
-    const leaderCharWidth = itemFont.widthOfTextAtSize(leader, size);
-    const numLeaders = Math.floor(leaderWidth / leaderCharWidth);
-    const leaderText = leader.repeat(Math.max(1, numLeaders));
+		// Calculate leader dots
+		const leaderStartX = margin + indent + textWidth + 5;
+		const leaderEndX = width - margin - pageNumWidth - 5;
+		const leaderWidth = leaderEndX - leaderStartX;
+		const leaderCharWidth = itemFont.widthOfTextAtSize(leader, size);
+		const numLeaders = Math.floor(leaderWidth / leaderCharWidth);
+		const leaderText = leader.repeat(Math.max(1, numLeaders));
 
-    // Draw leader dots
-    if (leaderWidth > 0) {
-      tocPage.drawText(leaderText, {
-        x: leaderStartX,
-        y: y,
-        font: itemFont,
-        size: size,
-        color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
-      });
-    }
+		// Draw leader dots
+		if (leaderWidth > 0) {
+			tocPage.drawText(leaderText, {
+				x: leaderStartX,
+				y: y,
+				font: itemFont,
+				size: size,
+				color: rgb(tocStyles.item.color.r, tocStyles.item.color.g, tocStyles.item.color.b)
+			});
+		}
 
-    // Draw page number
-    tocPage.drawText(pageNum, {
-      x: width - margin - pageNumWidth,
-      y: y,
-      font: pageNumFont,
-      size: tocStyles.pageNum.size,
-      color: rgb(tocStyles.pageNum.color.r, tocStyles.pageNum.color.g, tocStyles.pageNum.color.b)
-    });
+		// Draw page number
+		tocPage.drawText(pageNum, {
+			x: width - margin - pageNumWidth,
+			y: y,
+			font: pageNumFont,
+			size: tocStyles.pageNum.size,
+			color: rgb(tocStyles.pageNum.color.r, tocStyles.pageNum.color.g, tocStyles.pageNum.color.b)
+		});
 
-    // Add link to header
-    if (header.page && header.y !== undefined && header.y !== null) {
-      const targetPageIndex = header.page - 1;
-      if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
-        const targetPage = pdfDoc.getPage(targetPageIndex);
-        const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
+		// Add link to header
+		if (header.page && header.y !== undefined && header.y !== null) {
+      // ***** THIS IS THE FIX *****
+			// Adjust target page index based on pageNumbering mode
+			const targetPageIndex = pageNumbering === 'input'
+        // If using original numbers, the target index is the original index + the number of new pages
+				? (header.page - 1) + totalNewPages 
+        // Otherwise, the page number is already adjusted, so just get its index
+				: header.page - 1;
+			
+			if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
+				const targetPage = pdfDoc.getPage(targetPageIndex);
+				const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
 
-        const link = pdfDoc.context.obj({
-          Type: PDFName.of('Annot'),
-          Subtype: PDFName.of('Link'),
-          Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
-          Border: pdfDoc.context.obj([0, 0, 0]),
-          Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0])
-        });
+				const link = pdfDoc.context.obj({
+					Type: PDFName.of('Annot'),
+					Subtype: PDFName.of('Link'),
+					Rect: [margin + indent, y - size / 2, width - margin, y + size / 2 + 2], // Make link area cover the whole line
+					Border: pdfDoc.context.obj([0, 0, 0]),
+					Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0])
+				});
 
-        let annots = tocPage.node.lookup(PDFName.of('Annots'));
-        if (!annots) {
-          annots = pdfDoc.context.obj([]);
-          tocPage.node.set(PDFName.of('Annots'), annots);
-        }
-        annots.push(link);
-      }
-    }
+				let annots = tocPage.node.lookup(PDFName.of('Annots'));
+				if (!annots) {
+					annots = pdfDoc.context.obj([]);
+					tocPage.node.set(PDFName.of('Annots'), annots);
+				}
+				annots.push(link);
+			}
+		}
 
-    y -= lineHeight;
-  }
+		y -= lineHeight;
+	}
 
-  const newPdfBytes = await pdfDoc.save();
-  return newPdfBytes;
+	const newPdfBytes = await pdfDoc.save();
+	return newPdfBytes;
 }
