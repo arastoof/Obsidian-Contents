@@ -4,6 +4,7 @@ async function generateTOC() {
     const pdfFile = document.getElementById('pdfFile').files[0];
     const markdownText = document.getElementById('markdownText').value;
     const frontMarkdownText = document.getElementById('frontMarkdownText').value;
+    const forceNewPage = document.getElementById('forceNewPage').checked;
     const statusEl = document.getElementById('status');
     const downloadContainer = document.getElementById('download-container');
     const generateBtn = document.getElementById('generateBtn');
@@ -36,7 +37,7 @@ async function generateTOC() {
 
         // 3. Generate the new PDF with a TOC
         statusEl.textContent = 'Generating new PDF with Table of Contents...';
-        const newPdfBytes = await createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText);
+        const newPdfBytes = await createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage);
 
         // 4. Create a download link
         const blob = new Blob([newPdfBytes], { type: 'application/pdf' });
@@ -314,7 +315,7 @@ async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts
 
 
 
-async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
+async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, forceNewPage) {
 
 
 
@@ -394,11 +395,11 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
-    let totalNewPages = tocPages;
+    let totalNewPages = 0;
 
 
 
-    let tocStartIndex = 0;
+    let currentPageIndex = 0;
 
 
 
@@ -414,7 +415,11 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
-        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+        totalNewPages++;
+
+
+
+        y = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
 
 
 
@@ -442,31 +447,47 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
+    } else {
+
+
+
+        pdfDoc.insertPage(0);
+
+
+
+        totalNewPages++;
+
+
+
+        y = height - margin;
+
+
+
+    }
 
 
 
 
-        if (frontMatterY < height - margin * 1.5 - 40) {
 
 
 
-            tocStartIndex = 1;
+    if (forceNewPage) {
 
 
 
-            totalNewPages++;
+        pdfDoc.insertPage(totalNewPages);
 
 
 
-        } else {
+        currentPageIndex = totalNewPages;
 
 
 
-            tocStartIndex = 0;
+        totalNewPages++;
 
 
 
-        }
+        y = height - margin * 1.5;
 
 
 
@@ -474,15 +495,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
-        for (let i = 0; i < tocPages; i++) {
-
-
-
-            pdfDoc.insertPage(i);
-
-
-
-        }
+        y -= 40;
 
 
 
@@ -494,19 +507,15 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
-    if(tocStartIndex == 1) {
+    for (let i = totalNewPages; i < tocPages; i++) {
 
 
 
-        for (let i = 1; i < totalNewPages; i++) {
+        pdfDoc.insertPage(i);
 
 
 
-            pdfDoc.insertPage(i);
-
-
-
-        }
+        totalNewPages++;
 
 
 
@@ -542,55 +551,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
 
 
 
-    let currentPageIndex = tocStartIndex;
-
-
-
     let tocPage = pdfDoc.getPage(currentPageIndex);
-
-
-
-    y = height - margin * 1.5;
-
-
-
-    if (tocStartIndex === 0 && frontMarkdownText) {
-
-
-
-        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
-
-
-
-            x: margin,
-
-
-
-            y: height - margin,
-
-
-
-            width: width - margin * 2,
-
-
-
-            font,
-
-
-
-            boldFont
-
-
-
-        });
-
-
-
-        y = frontMatterY - 40;
-
-
-
-    }
 
 
 
