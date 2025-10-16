@@ -76,7 +76,7 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     const numPages = pdf.numPages;
 
     const headerMap = new Map();
-    headers.forEach(h => headerMap.set(h.text.trim(), []));
+    headers.forEach(h => headerMap.set(h.text.trim(), { depth: h.depth, occurrences: [] }));
 
     for (let i = 1; i <= numPages; i++) {
         const page = await pdf.getPage(i);
@@ -86,38 +86,54 @@ async function findHeaderPageNumbers(pdfFile, headers) {
 
         let currentText = '';
         let currentY = 0;
-        let minY = Infinity; // Track the minimum Y for the text line
+        let minY = Infinity;
+        let currentX = Infinity; // Track X position to detect line starts
+        let lineHeight = 0;
 
         for (const item of textContent.items) {
             // Check if we've moved to a new line (Y coordinate changed significantly)
             if (Math.abs(currentY - item.transform[5]) > 1) {
                 if (currentText) {
-                    // Check all headers against accumulated text
-                    for (const headerText of headerMap.keys()) {
-                        if (currentText.includes(headerText)) {
-                            const occurrences = headerMap.get(headerText);
-                            // Store the Y position as-is (PDF.js uses bottom-up, which matches PDF coordinates)
-                            if (!occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
-                                occurrences.push({ page: i, y: minY });
+                    // In Markdown, headers are ALWAYS the only thing on their line
+                    // So we match only if the entire line (trimmed) equals the header text
+                    const lineText = currentText.trim();
+                    
+                    for (const [headerText, headerInfo] of headerMap.entries()) {
+                        // Exact match only - the line must contain only the header text
+                        if (lineText === headerText) {
+                            if (!headerInfo.occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
+                                headerInfo.occurrences.push({ page: i, y: minY });
                             }
                         }
                     }
                 }
                 currentText = '';
                 minY = Infinity;
+                currentX = Infinity;
             }
             currentText += item.str;
             currentY = item.transform[5];
             minY = Math.min(minY, item.transform[5]);
+            currentX = Math.min(currentX, item.transform[4]); // Track leftmost X position
+            lineHeight = item.height;
         }
         
         // Process final line
         if (currentText) {
-            for (const headerText of headerMap.keys()) {
-                if (currentText.includes(headerText)) {
-                    const occurrences = headerMap.get(headerText);
-                    if (!occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
-                        occurrences.push({ page: i, y: minY });
+            const isLineStart = currentX < 100;
+            for (const [headerText, headerInfo] of headerMap.entries()) {
+                if (currentText.trim() === headerText || 
+                    currentText.trim().startsWith(headerText + ' ') ||
+                    currentText.trim().endsWith(' ' + headerText) ||
+                    (isLineStart && currentText.includes(headerText) && currentText.trim().split(/\s+/).length < 10)) {
+                    
+                    const isExactMatch = currentText.trim() === headerText;
+                    const isLineStartMatch = isLineStart && currentText.includes(headerText);
+                    
+                    if (isExactMatch || isLineStartMatch) {
+                        if (!headerInfo.occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
+                            headerInfo.occurrences.push({ page: i, y: minY });
+                        }
                     }
                 }
             }
@@ -127,9 +143,9 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     const headerPageCounters = new Map();
     return headers.map(h => {
         const headerText = h.text.trim();
-        const occurrences = headerMap.get(headerText);
+        const headerInfo = headerMap.get(headerText);
         const counter = headerPageCounters.get(headerText) || 0;
-        const occurrence = occurrences && occurrences.length > counter ? occurrences[counter] : null;
+        const occurrence = headerInfo && headerInfo.occurrences.length > counter ? headerInfo.occurrences[counter] : null;
         headerPageCounters.set(headerText, counter + 1);
         return { ...h, ...occurrence };
     });
