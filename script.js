@@ -75,20 +75,50 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     const pdf = await pdfjsLib.getDocument({ data: pdfData }).promise;
     const numPages = pdf.numPages;
 
-    const headerOccurrences = new Map();
-    headers.forEach(h => headerOccurrences.set(h.text.trim(), []));
+    const headerMap = new Map();
+    headers.forEach(h => headerMap.set(h.text.trim(), []));
 
     for (let i = 1; i <= numPages; i++) {
         const page = await pdf.getPage(i);
         const textContent = await page.getTextContent();
-        const pageText = textContent.items.map(item => item.str).join(' ');
+        const viewport = page.getViewport({ scale: 1.0 });
+        const pageHeight = viewport.height;
 
-        for (const header of headers) {
-            const headerText = header.text.trim();
-            if (pageText.includes(headerText)) {
-                const occurrences = headerOccurrences.get(headerText);
-                if (!occurrences.includes(i)) { // Avoid adding duplicate pages for the same header on the same page
-                    occurrences.push(i);
+        let currentText = '';
+        let currentY = 0;
+        let minY = Infinity; // Track the minimum Y for the text line
+
+        for (const item of textContent.items) {
+            // Check if we've moved to a new line (Y coordinate changed significantly)
+            if (Math.abs(currentY - item.transform[5]) > 1) {
+                if (currentText) {
+                    // Check all headers against accumulated text
+                    for (const headerText of headerMap.keys()) {
+                        if (currentText.includes(headerText)) {
+                            const occurrences = headerMap.get(headerText);
+                            // Store the Y position as-is (PDF.js uses bottom-up, which matches PDF coordinates)
+                            if (!occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
+                                occurrences.push({ page: i, y: minY });
+                            }
+                        }
+                    }
+                }
+                currentText = '';
+                minY = Infinity;
+            }
+            currentText += item.str;
+            currentY = item.transform[5];
+            minY = Math.min(minY, item.transform[5]);
+        }
+        
+        // Process final line
+        if (currentText) {
+            for (const headerText of headerMap.keys()) {
+                if (currentText.includes(headerText)) {
+                    const occurrences = headerMap.get(headerText);
+                    if (!occurrences.some(o => o.page === i && Math.abs(o.y - minY) < 2)) {
+                        occurrences.push({ page: i, y: minY });
+                    }
                 }
             }
         }
@@ -97,11 +127,11 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     const headerPageCounters = new Map();
     return headers.map(h => {
         const headerText = h.text.trim();
-        const occurrences = headerOccurrences.get(headerText);
+        const occurrences = headerMap.get(headerText);
         const counter = headerPageCounters.get(headerText) || 0;
-        const page = occurrences && occurrences.length > counter ? occurrences[counter] : null;
+        const occurrence = occurrences && occurrences.length > counter ? occurrences[counter] : null;
         headerPageCounters.set(headerText, counter + 1);
-        return { ...h, page };
+        return { ...h, ...occurrence };
     });
 }
 
@@ -113,6 +143,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
     const { width, height } = pdfDoc.getPage(0).getSize();
     const margin = 50;
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
     // Dry run to calculate TOC pages
     let tocPages = 1;
@@ -136,8 +167,6 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
         pdfDoc.insertPage(i);
     }
 
-    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
     // Draw TOC content
     let currentPageIndex = 0;
     let tocPage = pdfDoc.getPage(currentPageIndex);
@@ -153,6 +182,8 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
     });
     y -= 40;
 
+    const lineHeight = 20;
+
     for (const header of headersWithCorrectedPages) {
         if (y < margin) {
             currentPageIndex++;
@@ -165,6 +196,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
         const text = header.text;
         const pageNum = header.page ? header.page.toString() : 'N/A';
         const textWidth = font.widthOfTextAtSize(text, size);
+        const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
 
         tocPage.drawText(text, {
             x: margin + indent,
@@ -174,7 +206,6 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
             color: rgb(0.1, 0.1, 0.1),
         });
 
-        const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
         tocPage.drawText(pageNum, {
             x: width - margin - pageNumWidth,
             y: y,
@@ -183,25 +214,33 @@ async function createPdfWithTOC(pdfFile, headersWithPages) {
             color: rgb(0.1, 0.1, 0.1),
         });
 
-        if (header.page) {
-            const targetPage = pdfDoc.getPage(header.page - 1);
-            const link = pdfDoc.context.obj({
-                Type: 'Annot',
-                Subtype: 'Link',
-                Rect: [margin + indent, y, margin + indent + textWidth, y + size],
-                Border: [0, 0, 0],
-                Dest: [targetPage.ref, 'Fit'],
-            });
-            
-            let annots = tocPage.node.lookup(PDFName.of('Annots'));
-            if (!annots) {
-                annots = pdfDoc.context.obj([]);
-                tocPage.node.set(PDFName.of('Annots'), annots);
+        // Add internal link if we have a valid page and Y position
+        if (header.page && header.y !== undefined && header.y !== null) {
+            const targetPageIndex = header.page - 1;
+            if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
+                const targetPage = pdfDoc.getPage(targetPageIndex);
+                
+                // Use the stored Y coordinate directly, with a small adjustment upward for better positioning
+                const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
+                
+                const link = pdfDoc.context.obj({
+                    Type: PDFName.of('Annot'),
+                    Subtype: PDFName.of('Link'),
+                    Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
+                    Border: pdfDoc.context.obj([0, 0, 0]),
+                    Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0]),
+                });
+                
+                let annots = tocPage.node.lookup(PDFName.of('Annots'));
+                if (!annots) {
+                    annots = pdfDoc.context.obj([]);
+                    tocPage.node.set(PDFName.of('Annots'), annots);
+                }
+                annots.push(link);
             }
-            annots.push(link);
         }
         
-        y -= 20;
+        y -= lineHeight;
     }
 
     const newPdfBytes = await pdfDoc.save();
