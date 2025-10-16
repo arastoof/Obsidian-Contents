@@ -3,6 +3,7 @@ document.getElementById('generateBtn').addEventListener('click', generateTOC);
 async function generateTOC() {
     const pdfFile = document.getElementById('pdfFile').files[0];
     const markdownText = document.getElementById('markdownText').value;
+    const frontMarkdownText = document.getElementById('frontMarkdownText').value;
     const statusEl = document.getElementById('status');
     const downloadContainer = document.getElementById('download-container');
     const generateBtn = document.getElementById('generateBtn');
@@ -12,7 +13,7 @@ async function generateTOC() {
     downloadContainer.innerHTML = '';
 
     if (!pdfFile || !markdownText) {
-        statusEl.textContent = 'Please provide both a PDF file and Markdown text.';
+        statusEl.textContent = 'Please provide a PDF file and Markdown for the TOC.';
         statusEl.className = 'alert alert-danger';
         return;
     }
@@ -26,7 +27,7 @@ async function generateTOC() {
         // 1. Parse Markdown to get headers
         const headers = parseMarkdownHeaders(markdownText);
         if (headers.length === 0) {
-            throw new Error('No headers found in the Markdown text.');
+            throw new Error('No headers found in the Markdown text for the TOC.');
         }
 
         // 2. Find page numbers for each header in the PDF
@@ -35,7 +36,7 @@ async function generateTOC() {
 
         // 3. Generate the new PDF with a TOC
         statusEl.textContent = 'Generating new PDF with Table of Contents...';
-        const newPdfBytes = await createPdfWithTOC(pdfFile, headersWithPages);
+        const newPdfBytes = await createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText);
 
         // 4. Create a download link
         const blob = new Blob([newPdfBytes], { type: 'application/pdf' });
@@ -151,114 +152,438 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     });
 }
 
-async function createPdfWithTOC(pdfFile, headersWithPages) {
-    const { PDFDocument, rgb, StandardFonts, PDFName } = PDFLib;
+async function drawMarkdown(page, markdown, { x, y, width, font, boldFont, fonts }) {
 
-    const existingPdfBytes = await pdfFile.arrayBuffer();
-    const pdfDoc = await PDFDocument.load(existingPdfBytes);
-    const { width, height } = pdfDoc.getPage(0).getSize();
-    const margin = 50;
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-    // Dry run to calculate TOC pages
-    let tocPages = 1;
-    let y = height - margin * 1.5 - 40; // Start below title
-    for (const header of headersWithPages) {
-        if (y < margin) {
-            tocPages++;
-            y = height - margin * 1.5;
-        }
-        y -= 20;
-    }
-
-    // Add page numbers to headers, considering TOC pages
-    const headersWithCorrectedPages = headersWithPages.map(h => ({
-        ...h,
-        page: h.page ? h.page + tocPages : null
-    }));
-
-    // Create TOC pages
-    for (let i = 0; i < tocPages; i++) {
-        pdfDoc.insertPage(i);
-    }
-
-    // Draw TOC content
-    let currentPageIndex = 0;
-    let tocPage = pdfDoc.getPage(currentPageIndex);
-    y = height - margin * 1.5;
-
-    // Title on the first page
-    tocPage.drawText('Table of Contents', {
-        x: margin,
-        y: y,
-        font: boldFont,
-        size: 24,
-        color: rgb(0, 0, 0),
-    });
-    y -= 40;
+    const { PDFDocument, rgb, StandardFonts } = PDFLib;
 
     const lineHeight = 20;
 
-    for (const header of headersWithCorrectedPages) {
-        if (y < margin) {
-            currentPageIndex++;
-            tocPage = pdfDoc.getPage(currentPageIndex);
-            y = height - margin * 1.5;
+    const tokens = marked.lexer(markdown);
+
+
+
+    for (const token of tokens) {
+
+        if (y < 50) {
+
+            // Not enough space, should ideally create a new page
+
+            break;
+
         }
 
-        const indent = (header.depth - 1) * 20;
-        const size = 12;
-        const text = header.text;
-        const pageNum = header.page ? header.page.toString() : 'N/A';
-        const textWidth = font.widthOfTextAtSize(text, size);
-        const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
 
-        tocPage.drawText(text, {
-            x: margin + indent,
-            y: y,
-            font: font,
-            size: size,
-            color: rgb(0.1, 0.1, 0.1),
-        });
 
-        tocPage.drawText(pageNum, {
-            x: width - margin - pageNumWidth,
-            y: y,
-            font: font,
-            size: size,
-            color: rgb(0.1, 0.1, 0.1),
-        });
+        if (token.type === 'heading') {
 
-        // Add internal link if we have a valid page and Y position
-        if (header.page && header.y !== undefined && header.y !== null) {
-            const targetPageIndex = header.page - 1;
-            if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
-                const targetPage = pdfDoc.getPage(targetPageIndex);
-                
-                // Use the stored Y coordinate directly, with a small adjustment upward for better positioning
-                const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
-                
-                const link = pdfDoc.context.obj({
-                    Type: PDFName.of('Annot'),
-                    Subtype: PDFName.of('Link'),
-                    Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
-                    Border: pdfDoc.context.obj([0, 0, 0]),
-                    Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0]),
-                });
-                
-                let annots = tocPage.node.lookup(PDFName.of('Annots'));
-                if (!annots) {
-                    annots = pdfDoc.context.obj([]);
-                    tocPage.node.set(PDFName.of('Annots'), annots);
+            const size = 24 - (token.depth - 1) * 4;
+
+            const text = token.text;
+
+            const textWidth = boldFont.widthOfTextAtSize(text, size);
+
+            
+
+            // Handle nested bold tokens
+
+            if (token.tokens) {
+
+                let currentX = x;
+
+                for (const t of token.tokens) {
+
+                    const isBold = t.type === 'strong' || t.type === 'em';
+
+                    const currentFont = isBold ? boldFont : font;
+
+                    const textToDraw = t.text || t;
+
+                    
+
+                    page.drawText(textToDraw, {
+
+                        x: currentX,
+
+                        y: y,
+
+                        font: currentFont,
+
+                        size: size,
+
+                        color: rgb(0, 0, 0),
+
+                    });
+
+                    currentX += currentFont.widthOfTextAtSize(textToDraw, size);
+
                 }
-                annots.push(link);
+
+            } else {
+
+                 page.drawText(text, {
+
+                    x: x,
+
+                    y: y,
+
+                    font: boldFont,
+
+                    size: size,
+
+                    color: rgb(0, 0, 0),
+
+                });
+
             }
+
+            y -= size + 10;
+
+        } else if (token.type === 'paragraph') {
+
+            let currentX = x;
+
+            for (const t of token.tokens) {
+
+                const isBold = t.type === 'strong' || t.type === 'em';
+
+                const currentFont = isBold ? boldFont : font;
+
+                const textToDraw = t.text || t;
+
+
+
+                page.drawText(textToDraw, {
+
+                    x: currentX,
+
+                    y: y,
+
+                    font: currentFont,
+
+                    size: 12,
+
+                    color: rgb(0.1, 0.1, 0.1),
+
+                });
+
+                currentX += currentFont.widthOfTextAtSize(textToDraw, 12);
+
+            }
+
+            y -= lineHeight;
+
+        } else if (token.type === 'space') {
+
+            y -= lineHeight;
+
         }
-        
-        y -= lineHeight;
+
     }
 
+    return y;
+
+}
+
+
+
+async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText) {
+
+    const { PDFDocument, rgb, StandardFonts, PDFName } = PDFLib;
+
+
+
+    const existingPdfBytes = await pdfFile.arrayBuffer();
+
+    const pdfDoc = await PDFDocument.load(existingPdfBytes);
+
+    const { width, height } = pdfDoc.getPage(0).getSize();
+
+    const margin = 50;
+
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+
+
+    // --- Front Matter Handling ---
+
+    let frontMatterPages = 0;
+
+    let y = height - margin;
+
+    
+
+    if (frontMarkdownText) {
+
+        // Create a temporary page to measure front matter height
+
+        const tempPage = pdfDoc.insertPage(0);
+
+        const finalY = await drawMarkdown(tempPage, frontMarkdownText, {
+
+            x: margin,
+
+            y: y,
+
+            width: width - margin * 2,
+
+            font,
+
+            boldFont
+
+        });
+
+        
+
+        // Calculate how many pages the front matter will take
+
+        const frontMatterHeight = y - finalY;
+
+        frontMatterPages = Math.ceil(frontMatterHeight / (height - margin * 2));
+
+        
+
+        // Remove the temporary page
+
+        pdfDoc.removePage(0);
+
+    }
+
+    
+
+    // --- TOC Calculation ---
+
+    let tocPages = 1;
+
+    y = height - margin * 1.5 - 40; // Start below title
+
+    for (const header of headersWithPages) {
+
+        if (y < margin) {
+
+            tocPages++;
+
+            y = height - margin * 1.5;
+
+        }
+
+        y -= 20;
+
+    }
+
+
+
+    const totalNewPages = frontMatterPages + tocPages;
+
+
+
+    // Add page numbers to headers, considering front matter and TOC pages
+
+    const headersWithCorrectedPages = headersWithPages.map(h => ({
+
+        ...h,
+
+        page: h.page ? h.page + totalNewPages : null
+
+    }));
+
+
+
+    // --- Page Creation ---
+
+    for (let i = 0; i < totalNewPages; i++) {
+
+        pdfDoc.insertPage(i);
+
+    }
+
+
+
+    // --- Draw Front Matter ---
+
+    let currentPageIndex = 0;
+
+    y = height - margin;
+
+    if (frontMarkdownText) {
+
+        const frontMatterY = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+
+            x: margin,
+
+            y: y,
+
+            width: width - margin * 2,
+
+            font,
+
+            boldFont
+
+        });
+
+        // This is a simplified assumption, does not handle content flowing across pages
+
+        y = frontMatterY; 
+
+    }
+
+
+
+
+
+    // --- Draw TOC ---
+
+    currentPageIndex = frontMatterPages;
+
+    let tocPage = pdfDoc.getPage(currentPageIndex);
+
+    y = height - margin * 1.5;
+
+
+
+    // Title on the first page of TOC
+
+    tocPage.drawText('Table of Contents', {
+
+        x: margin,
+
+        y: y,
+
+        font: boldFont,
+
+        size: 24,
+
+        color: rgb(0, 0, 0),
+
+    });
+
+    y -= 40;
+
+
+
+    const lineHeight = 20;
+
+
+
+    for (const header of headersWithCorrectedPages) {
+
+        if (y < margin) {
+
+            currentPageIndex++;
+
+            tocPage = pdfDoc.getPage(currentPageIndex);
+
+            y = height - margin * 1.5;
+
+        }
+
+
+
+        const indent = (header.depth - 1) * 20;
+
+        const size = 12;
+
+        const text = header.text;
+
+        const pageNum = header.page ? header.page.toString() : 'N/A';
+
+        const textWidth = font.widthOfTextAtSize(text, size);
+
+        const pageNumWidth = font.widthOfTextAtSize(pageNum, size);
+
+
+
+        tocPage.drawText(text, {
+
+            x: margin + indent,
+
+            y: y,
+
+            font: font,
+
+            size: size,
+
+            color: rgb(0.1, 0.1, 0.1),
+
+        });
+
+
+
+        tocPage.drawText(pageNum, {
+
+            x: width - margin - pageNumWidth,
+
+            y: y,
+
+            font: font,
+
+            size: size,
+
+            color: rgb(0.1, 0.1, 0.1),
+
+        });
+
+
+
+        // Add internal link if we have a valid page and Y position
+
+        if (header.page && header.y !== undefined && header.y !== null) {
+
+            const targetPageIndex = header.page - 1;
+
+            if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
+
+                const targetPage = pdfDoc.getPage(targetPageIndex);
+
+                
+
+                const linkDestY = Math.min(header.y + 20, targetPage.getHeight());
+
+                
+
+                const link = pdfDoc.context.obj({
+
+                    Type: PDFName.of('Annot'),
+
+                    Subtype: PDFName.of('Link'),
+
+                    Rect: [margin + indent, y - size / 2, margin + indent + textWidth + 5, y + size / 2 + 2],
+
+                    Border: pdfDoc.context.obj([0, 0, 0]),
+
+                    Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0]),
+
+                });
+
+                
+
+                let annots = tocPage.node.lookup(PDFName.of('Annots'));
+
+                if (!annots) {
+
+                    annots = pdfDoc.context.obj([]);
+
+                    tocPage.node.set(PDFName.of('Annots'), annots);
+
+                }
+
+                annots.push(link);
+
+            }
+
+        }
+
+        
+
+        y -= lineHeight;
+
+    }
+
+
+
     const newPdfBytes = await pdfDoc.save();
+
     return newPdfBytes;
+
 }

@@ -19,12 +19,17 @@
                 </p>
                 
                 <div class="mb-3">
-                    <label for="pdfFile" class="form-label">1. Upload PDF File</label>
+                    <label for="pdfFile" class="form-label">1. Upload PDF for TOC</label>
                     <input class="form-control" type="file" id="pdfFile" accept=".pdf">
                 </div>
 
                 <div class="mb-3">
-                    <label for="markdownText" class="form-label">2. Paste Markdown Text</label>
+                    <label for="frontMarkdownText" class="form-label">2. Paste Markdown for Front Page (Optional)</label>
+                    <textarea class="form-control" id="frontMarkdownText" rows="5" placeholder="e.g., # **This part should be bold**: This part shouldn't"></textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label for="markdownText" class="form-label">3. Paste Markdown for TOC</label>
                     <textarea class="form-control" id="markdownText" rows="10" placeholder="Paste your full markdown text here..."></textarea>
                 </div>
 
