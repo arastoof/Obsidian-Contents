@@ -69,8 +69,9 @@ async function findHeaderPageNumbers(pdfFile, headers) {
     const pdfData = await pdfFile.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: pdfData }).promise;
     const numPages = pdf.numPages;
-    const headerMap = new Map(headers.map(h => [h.text.trim(), null]));
-    let headersFound = 0;
+
+    const headerOccurrences = new Map();
+    headers.forEach(h => headerOccurrences.set(h.text.trim(), []));
 
     for (let i = 1; i <= numPages; i++) {
         const page = await pdf.getPage(i);
@@ -78,16 +79,25 @@ async function findHeaderPageNumbers(pdfFile, headers) {
         const pageText = textContent.items.map(item => item.str).join(' ');
 
         for (const header of headers) {
-            if (headerMap.get(header.text.trim()) === null && pageText.includes(header.text.trim())) {
-                headerMap.set(header.text.trim(), i);
-                headersFound++;
+            const headerText = header.text.trim();
+            if (pageText.includes(headerText)) {
+                const occurrences = headerOccurrences.get(headerText);
+                if (!occurrences.includes(i)) { // Avoid adding duplicate pages for the same header on the same page
+                    occurrences.push(i);
+                }
             }
         }
-        // Optimization: if all headers are found, stop searching
-        if (headersFound === headers.length) break;
     }
 
-    return headers.map(h => ({ ...h, page: headerMap.get(h.text.trim()) }));
+    const headerPageCounters = new Map();
+    return headers.map(h => {
+        const headerText = h.text.trim();
+        const occurrences = headerOccurrences.get(headerText);
+        const counter = headerPageCounters.get(headerText) || 0;
+        const page = occurrences && occurrences.length > counter ? occurrences[counter] : null;
+        headerPageCounters.set(headerText, counter + 1);
+        return { ...h, page };
+    });
 }
 
 async function createPdfWithTOC(pdfFile, headersWithPages) {
