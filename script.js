@@ -319,71 +319,73 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 	// Embed all necessary fonts
 	const fonts = {};
 	const fontKeys = [
-		frontPageStyles.title.font,
-		frontPageStyles.title.font + 'Bold',
-		frontPageStyles.h1.font,
-		frontPageStyles.h1.font + 'Bold',
-		frontPageStyles.h2.font,
-		frontPageStyles.h2.font + 'Bold',
-		frontPageStyles.paragraph.font,
-		frontPageStyles.paragraph.font + 'Bold',
-		tocStyles.title.font,
-		tocStyles.title.font + 'Bold',
-		tocStyles.item.font,
-		tocStyles.item.font + 'Bold',
-		tocStyles.pageNum.font,
-		tocStyles.pageNum.font + 'Bold'
+		frontPageStyles.title.font, frontPageStyles.title.font + 'Bold',
+		frontPageStyles.h1.font, frontPageStyles.h1.font + 'Bold',
+		frontPageStyles.h2.font, frontPageStyles.h2.font + 'Bold',
+		frontPageStyles.paragraph.font, frontPageStyles.paragraph.font + 'Bold',
+		tocStyles.title.font, tocStyles.title.font + 'Bold',
+		tocStyles.item.font, tocStyles.item.font + 'Bold',
+		tocStyles.pageNum.font, tocStyles.pageNum.font + 'Bold'
 	];
 	for (const fontName of new Set(fontKeys)) {
 		fonts[fontName] = await getPdfFont(fontName, pdfDoc);
 	}
-
-	let tocPages = 1;
-	let y = height - margin * 1.5 - tocStyles.title.size;
-
+ 
+	// ***** START OF FIX *****
+	// 1. First, calculate exactly how many pages the TOC will need.
+	let tocPagesNeeded = 1;
+	let yCheck = height - margin - tocStyles.title.size - 20; // Start position for TOC title
+	const itemLineHeight = tocStyles.item.size + 10;
 	for (const header of headersWithPages) {
-		if (y < margin) {
-			tocPages++;
-			y = height - margin * 1.5;
+		if (yCheck < margin) {
+			tocPagesNeeded++;
+			yCheck = height - margin; // Reset y for new page
 		}
-		y -= tocStyles.item.size + 10;
+		yCheck -= itemLineHeight;
 	}
 
+	// 2. Determine the total number of new pages to add at the beginning.
 	let totalNewPages = 0;
-	let currentPageIndex = 0;
+	let tocStartIndex = 0; // The index of the page where the TOC begins
+	const hasFrontMatter = frontMarkdownText && frontMarkdownText.trim().length > 0;
+
+	if (hasFrontMatter) {
+		if (forceNewPage) {
+			// Front matter gets 1 page, TOC gets its own set of pages after
+			totalNewPages = 1 + tocPagesNeeded;
+			tocStartIndex = 1;
+		} else {
+			// Front matter and TOC share pages, so the total is just the TOC pages
+			totalNewPages = tocPagesNeeded;
+			tocStartIndex = 0;
+		}
+	} else {
+		// No front matter, TOC starts on the first page
+		totalNewPages = tocPagesNeeded;
+		tocStartIndex = 0;
+	}
+
+	// 3. Insert all the required blank pages at the very beginning.
+	for (let i = 0; i < totalNewPages; i++) {
+		pdfDoc.insertPage(i);
+	}
+	// ***** END OF FIX *****
+
+	let y = height - margin; // Initial Y position for drawing
 
 	// Draw front page if provided
-	if (frontMarkdownText) {
-		pdfDoc.insertPage(0);
-		totalNewPages++;
-		y = await drawMarkdown(pdfDoc.getPage(0), frontMarkdownText, {
+	if (hasFrontMatter) {
+		const frontPage = pdfDoc.getPage(0);
+		y = await drawMarkdown(frontPage, frontMarkdownText, {
 			x: margin,
-			y: height - margin,
+			y: y,
 			width: width - margin * 2,
 			styles: frontPageStyles,
 			pdfDoc
 		});
-	} else {
-		pdfDoc.insertPage(0);
-		totalNewPages++;
-		y = height - margin;
 	}
 
-	if (forceNewPage) {
-		pdfDoc.insertPage(totalNewPages);
-		currentPageIndex = totalNewPages;
-		totalNewPages++;
-		y = height - margin * 1.5;
-	} else {
-		y -= tocStyles.title.size + 20;
-	}
-
-	for (let i = totalNewPages; i < tocPages; i++) {
-		pdfDoc.insertPage(i);
-		totalNewPages++;
-	}
-
-	// Adjust page numbers based on numbering style
+	// Adjust page numbers for display in the TOC
 	const headersWithCorrectedPages = headersWithPages.map(h => ({
 		...h,
 		page: h.page
@@ -393,7 +395,18 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 			: null
 	}));
 
+	// --- Start Drawing the TOC ---
+	let currentPageIndex = tocStartIndex;
 	let tocPage = pdfDoc.getPage(currentPageIndex);
+	
+	// Position TOC drawing based on context
+	if (hasFrontMatter && !forceNewPage) {
+		// Continue on the front matter page
+		y -= tocStyles.title.size + 20;
+	} else {
+		// Start at the top of a new page
+		y = height - margin;
+	}
 
 	// Draw TOC title
 	const tocTitleFont = fonts[tocStyles.title.font];
@@ -413,7 +426,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 		if (y < margin) {
 			currentPageIndex++;
 			tocPage = pdfDoc.getPage(currentPageIndex);
-			y = height - margin * 1.5;
+			y = height - margin; // Reset y for the new TOC page
 		}
 
 		const indent = (header.depth - 1) * 20;
@@ -464,12 +477,9 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 
 		// Add link to header
 		if (header.page && header.y !== undefined && header.y !== null) {
-      // ***** THIS IS THE FIX *****
-			// Adjust target page index based on pageNumbering mode
+			// Adjust target page index for the link destination
 			const targetPageIndex = pageNumbering === 'input'
-        // If using original numbers, the target index is the original index + the number of new pages
-				? (header.page - 1) + totalNewPages 
-        // Otherwise, the page number is already adjusted, so just get its index
+				? (header.page - 1) + totalNewPages
 				: header.page - 1;
 			
 			if (targetPageIndex >= 0 && targetPageIndex < pdfDoc.getPageCount()) {
@@ -479,7 +489,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 				const link = pdfDoc.context.obj({
 					Type: PDFName.of('Annot'),
 					Subtype: PDFName.of('Link'),
-					Rect: [margin + indent, y - size / 2, width - margin, y + size / 2 + 2], // Make link area cover the whole line
+					Rect: [margin + indent, y - 2, width - margin, y + size],
 					Border: pdfDoc.context.obj([0, 0, 0]),
 					Dest: pdfDoc.context.obj([targetPage.ref, PDFName.of('XYZ'), null, linkDestY, 0])
 				});
