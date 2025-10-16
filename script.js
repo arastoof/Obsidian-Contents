@@ -62,7 +62,12 @@ async function generateTOC() {
 
 function parseMarkdownHeaders(markdown) {
     const tokens = marked.lexer(markdown);
-    return tokens.filter(token => token.type === 'heading');
+    return tokens
+        .filter(token => token.type === 'heading')
+        .map(header => ({
+            ...header,
+            text: header.text.replace(/\*\*|\*|_|\$/g, '').trim()
+        }));
 }
 
 async function findHeaderPageNumbers(pdfFile, headers) {
