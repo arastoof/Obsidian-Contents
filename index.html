@@ -82,9 +82,7 @@
                                 </h2>
                                 <div id="collapseFront" class="accordion-collapse collapse" aria-labelledby="headingFront" data-bs-parent="#stylingAccordion">
                                     <div class="accordion-body">
-                                        <div class="btn-group-customize">
-                                            <button class="btn btn-outline-secondary" id="resetFrontBtn">Reset</button>
-                                        </div>
+
                                         <div class="settings-grid">
                                             <!-- All front page settings go here -->
                         <div class="setting-group">
@@ -173,9 +171,7 @@
                                 </h2>
                                 <div id="collapseTOC" class="accordion-collapse collapse" aria-labelledby="headingTOC" data-bs-parent="#stylingAccordion">
                                     <div class="accordion-body">
-                                        <div class="btn-group-customize">
-                                            <button class="btn btn-outline-secondary" id="resetTocBtn">Reset</button>
-                                        </div>
+
                                         <div class="settings-grid">
                                             <!-- All TOC settings go here -->
                         <div class="setting-group">
@@ -268,47 +264,6 @@
     <script>
         pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@3.4.120/build/pdf.worker.min.js`;
     </script>
-    <script>
-        // Reset buttons
-        document.getElementById('resetFrontBtn').addEventListener('click', () => {
-            if (confirm('Reset front page styling to defaults?')) {
-                document.getElementById('frontTitleFont').value = 'Inter';
-                document.getElementById('frontTitleColor').value = '#000000';
-                document.getElementById('frontTitleSize').value = '24';
-                document.getElementById('frontH1Font').value = 'Inter';
-                document.getElementById('frontH1Color').value = '#000000';
-                document.getElementById('frontH1Size').value = '20';
-                document.getElementById('frontH2Font').value = 'Inter';
-                document.getElementById('frontH2Color').value = '#000000';
-                document.getElementById('frontH2Size').value = '16';
-                document.getElementById('frontParagraphFont').value = 'Inter';
-                document.getElementById('frontParagraphColor').value = '#333333';
-                document.getElementById('frontParagraphSize').value = '12';
-            }
-        });
-
-        document.getElementById('resetTocBtn').addEventListener('click', () => {
-            if (confirm('Reset TOC styling to defaults?')) {
-                document.getElementById('tocTitleFont').value = 'Inter';
-                document.getElementById('tocTitleColor').value = '#000000';
-                document.getElementById('tocTitleSize').value = '24';
-                document.getElementById('tocItemFont').value = 'Inter';
-                document.getElementById('tocItemColor').value = '#333333';
-                document.getElementById('tocItemSize').value = '12';
-                document.getElementById('tocPageNumFont').value = 'Inter';
-                document.getElementById('tocPageNumColor').value = '#333333';
-                document.getElementById('tocPageNumSize').value = '12';
-                document.getElementById('tocLeader').value = '.';
-            }
-        });
-
-        document.getElementById('resetBtn')?.addEventListener('click', () => {
-            if (confirm('Reset ALL settings to defaults? Your PDFs and text will not be affected.')) {
-                localStorage.removeItem('tocGeneratorSettings');
-                location.reload();
-            }
-        });
-    </script>
-    <script src="script.js"></script>
+    <script type="module" src="script.js"></script>
 </body>
 </html>
