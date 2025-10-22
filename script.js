@@ -124,8 +124,42 @@ function hexToRgb(hex) {
   return { r, g, b };
 }
 
+const fontUrls = {
+  'Inter': './fonts/Inter/static/Inter_18pt-Regular.ttf',
+  'InterBold': './fonts/Inter/static/Inter_18pt-Bold.ttf',
+  'Source Code Pro': './fonts/Source_Code_Pro/static/SourceCodePro-Regular.ttf',
+  'Source Code ProBold': './fonts/Source_Code_Pro/static/SourceCodePro-Bold.ttf',
+};
+
+let embeddedFonts = {};
+
+async function loadAndEmbedAllFonts(pdfDoc) {
+  pdfDoc.registerFontkit(fontkit);
+  for (const fontName in fontUrls) {
+    try {
+      const url = fontUrls[fontName];
+      const fontBytes = await fetch(url).then(res => res.arrayBuffer());
+      embeddedFonts[fontName] = await pdfDoc.embedFont(fontBytes);
+    } catch (error) {
+      console.error(`Failed to load and embed font ${fontName}:`, error);
+      // Fallback to a standard font if custom font fails to load
+      if (fontName.includes('Bold')) {
+        embeddedFonts[fontName] = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      } else {
+        embeddedFonts[fontName] = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+      }
+    }
+  }
+}
+
 // Utility function to get PDFLib font from string
 function getPdfFont(fontName, pdfDoc) {
+  // Try to get from embedded custom fonts first
+  if (embeddedFonts[fontName]) {
+    return embeddedFonts[fontName];
+  }
+
+  // Fallback to StandardFonts if not a custom embedded font
   const { StandardFonts } = PDFLib;
   const fontMap = {
     'Helvetica': StandardFonts.Helvetica,
@@ -331,25 +365,14 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 
 	const existingPdfBytes = await pdfFile.arrayBuffer();
 	const pdfDoc = await PDFDocument.load(existingPdfBytes);
+
+  pdfDoc.registerFontkit(fontkit);
+  await loadAndEmbedAllFonts(pdfDoc);
+
 	const originalPageCount = pdfDoc.getPageCount(); // Store original page count
 	const { width, height } = pdfDoc.getPage(0).getSize();
 	const margin = 50;
 
-	// Embed all necessary fonts
-	const fonts = {};
-	const fontKeys = [
-		frontPageStyles.title.font, frontPageStyles.title.font + 'Bold',
-		frontPageStyles.h1.font, frontPageStyles.h1.font + 'Bold',
-		frontPageStyles.h2.font, frontPageStyles.h2.font + 'Bold',
-		frontPageStyles.paragraph.font, frontPageStyles.paragraph.font + 'Bold',
-		tocStyles.title.font, tocStyles.title.font + 'Bold',
-		tocStyles.item.font, tocStyles.item.font + 'Bold',
-		tocStyles.pageNum.font, tocStyles.pageNum.font + 'Bold'
-	];
-	for (const fontName of new Set(fontKeys)) {
-		fonts[fontName] = await getPdfFont(fontName, pdfDoc);
-	}
- 
 	// ***** START OF NEW APPROACH *****
 	// 1. Insert one page at the beginning to start with
 	pdfDoc.insertPage(0);
@@ -381,7 +404,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 
 	// 3. Draw TOC title
 	let tocPage = pdfDoc.getPage(currentPageIndex);
-	const tocTitleFont = fonts[tocStyles.title.font];
+	const tocTitleFont = await getPdfFont(tocStyles.title.font, pdfDoc);
 	tocPage.drawText('Table of Contents', {
 		x: margin,
 		y: y,
@@ -408,7 +431,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 		const indent = (header.depth - 1) * 20;
 		const size = tocStyles.item.size;
 		const text = header.text;
-		const itemFont = fonts[tocStyles.item.font];
+		const itemFont = await getPdfFont(tocStyles.item.font, pdfDoc);
 		const textWidth = itemFont.widthOfTextAtSize(text, size);
 
 		// Draw header text
@@ -457,8 +480,8 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 		const indent = (header.depth - 1) * 20;
 		const size = tocStyles.item.size;
 		const pageNum = header.page ? header.page.toString() : 'N/A';
-		const itemFont = fonts[tocStyles.item.font];
-		const pageNumFont = fonts[tocStyles.pageNum.font];
+		const itemFont = await getPdfFont(tocStyles.item.font, pdfDoc);
+		const pageNumFont = await getPdfFont(tocStyles.pageNum.font, pdfDoc);
 		const text = header.text;
 		const textWidth = itemFont.widthOfTextAtSize(text, size);
 		const pageNumWidth = pageNumFont.widthOfTextAtSize(pageNum, tocStyles.pageNum.size);
