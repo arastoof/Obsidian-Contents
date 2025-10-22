@@ -264,61 +264,94 @@ async function drawMarkdown(page, markdown, { x, y, width, styles, pdfDoc }) {
 	const tokens = marked.lexer(markdown);
   const pageHeight = page.getHeight();
   const pageWidth = page.getWidth();
-  const margin = x; // Assuming x is the left margin
+  const margin = x;
+	const maxWidth = pageWidth - (margin * 2);
 
 	for (const token of tokens) {
 		if (y < 50) {
-			break; // Stop if there's no space left on the page
+			break;
 		}
 
-    // ***** FIX STARTS HERE: Corrected logic for headings *****
 		if (token.type === 'heading') {
-      // Determine the correct style object based on the heading level (##, ### etc.)
 			const style = token.depth === 1 ? styles.h1 : styles.h2; 
 			const size = style.size;
 			const color = rgb(style.color.r, style.color.g, style.color.b);
       const baseFont = await getPdfFont(style.font, pdfDoc);
       
-      let currentX = x; // Start drawing at the left margin
-
-      // Check if the heading has nested tokens (like bold or italics)
+      // Collect all text segments with their formatting info
+      const segments = [];
       if (token.tokens) {
         for (const t of token.tokens) {
           const isBold = t.type === 'strong' || t.type === 'em';
-          // Select the bold font if needed, otherwise use the base font
           const currentFont = isBold ? await getPdfFont(style.font + 'Bold', pdfDoc) : baseFont;
           const textToDraw = t.text || t;
-          const lines = textToDraw.split('\n');
-
-          for (let i = 0; i < lines.length; i++) {
-              const line = lines[i];
-              if (i > 0) { // If there's a newline, move down and reset X
-                  y -= size + 5;
-                  currentX = x;
-              }
-              if (line) { // Draw the segment
-                  page.drawText(line, {
-                      x: currentX, y, font: currentFont, size, color
-                  });
-                  // Move X for the next segment
-                  currentX += currentFont.widthOfTextAtSize(line, size);
-              }
-          }
+          segments.push({ text: textToDraw, font: currentFont, isBold });
         }
       } else {
-          // Fallback for simple headings with no nested formatting
-          page.drawText(token.text, { x, y, font: baseFont, size, color });
+        segments.push({ text: token.text, font: baseFont, isBold: false });
       }
-			y -= size + 10; // Move y down after the heading is drawn
+
+      // Word wrap the heading text
+      let currentLine = [];
+      let currentLineWidth = 0;
+
+      for (const segment of segments) {
+        const words = segment.text.split(' ');
+        
+        for (let i = 0; i < words.length; i++) {
+          const word = words[i];
+          if (!word && i !== words.length - 1) continue;
+
+          const wordWithSpace = word + (i < words.length - 1 ? ' ' : '');
+          const wordWidth = segment.font.widthOfTextAtSize(wordWithSpace, size);
+
+          // Check if adding this word exceeds the line width
+          if (currentLineWidth > 0 && currentLineWidth + wordWidth > maxWidth) {
+            // Draw the current line
+            let drawX = margin;
+            for (const seg of currentLine) {
+              page.drawText(seg.text, {
+                x: drawX,
+                y: y,
+                font: seg.font,
+                size: size,
+                color: color
+              });
+              drawX += seg.font.widthOfTextAtSize(seg.text, size);
+            }
+            y -= size + 5;
+            currentLine = [];
+            currentLineWidth = 0;
+          }
+
+          currentLine.push({ text: wordWithSpace, font: segment.font });
+          currentLineWidth += wordWidth;
+        }
+      }
+
+      // Draw any remaining text on the current line
+      if (currentLine.length > 0) {
+        let drawX = margin;
+        for (const seg of currentLine) {
+          page.drawText(seg.text, {
+            x: drawX,
+            y: y,
+            font: seg.font,
+            size: size,
+            color: color
+          });
+          drawX += seg.font.widthOfTextAtSize(seg.text, size);
+        }
+        y -= size + 5;
+      }
+
+			y -= size + 10;
 		} 
-    // ***** FIX ENDS HERE *****
     else if (token.type === 'paragraph') {
-      // This part for paragraphs remains the same as the last working version
 			const font = await getPdfFont(styles.paragraph.font, pdfDoc);
 			const size = styles.paragraph.size;
 			const color = rgb(styles.paragraph.color.r, styles.paragraph.color.g, styles.paragraph.color.b);
       const paragraphLineHeight = size + 5;
-      const maxWidth = pageWidth - (margin * 2);
 
       let currentX = x;
 
