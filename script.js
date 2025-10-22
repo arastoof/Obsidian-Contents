@@ -374,7 +374,7 @@ async function createPdfWithTOC(pdfFile, headersWithPages, frontMarkdownText, fo
 			tocStartIndex = 1;
 		} else {
 			// Front matter and TOC share pages, so the total is just the TOC pages
-			totalNewPages = tocPagesNeeded;
+			totalNewPages = tocPagesNeeded + 1;
 			tocStartIndex = 0;
 		}
 	} else {
